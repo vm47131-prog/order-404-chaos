@@ -71,12 +71,12 @@ export function validateWaveScenario(rawWave, cityData) {
   });
 
   // 2. Order count & unique IDs
-  const orderCountOk = wave.orders.length >= 3 && wave.orders.length <= 18;
+  const orderCountOk = wave.orders.length >= 6 && wave.orders.length <= 18;
   if (!orderCountOk) {
     errors.push({
       code: 'ORDER_COUNT',
       path: 'orders',
-      message: `Wave must have 3–18 orders (found ${wave.orders.length})`
+      message: `Wave must have 6-18 orders (found ${wave.orders.length})`
     });
   }
 

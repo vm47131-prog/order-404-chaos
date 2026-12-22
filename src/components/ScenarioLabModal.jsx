@@ -261,6 +261,24 @@ export default function ScenarioLabModal({
                   )}
                 </div>
                 <p>{aiResult.message}</p>
+                {aiResult.status !== 'accepted' &&
+                  Array.isArray(aiResult.errors) &&
+                  aiResult.errors.length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 mt-2">
+                      {aiResult.errors.map((err, idx) => (
+                        <div
+                          key={`ai-${err.code}-${idx}`}
+                          className="text-xs bg-slate-900/90 border border-red-500/30 rounded px-2.5 py-1.5 text-slate-200"
+                        >
+                          <span className="text-red-400 font-mono font-bold mr-1.5">
+                            [{err.code}]
+                          </span>
+                          <span className="text-slate-400 font-mono mr-1.5">{err.path}:</span>
+                          <span>{err.message}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
               </div>
             )}
           </div>

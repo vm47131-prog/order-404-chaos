@@ -54,20 +54,21 @@ City Graph:
 ${themeRule}
 
 Strict Rules:
-1. "id": unique string starting with "wave-ai-" (e.g. "wave-ai-${theme}-${Date.now().toString(36)}").
+1. "id": unique string matching ^wave-ai-[a-z0-9-]+$ (lowercase letters, numbers, and hyphens only; no underscores or spaces), e.g. "wave-ai-${theme}-${Date.now().toString(36)}".
 2. "name": punchy 2-3 word arcade wave title.
 3. "durationSec": integer between 65 and 95.
-4. "orders": 6 to 10 orders, staggered "spawnAtSec" starting at 0 up to durationSec - 25.
+4. "orders": 6 to 10 orders. Stagger "spawnAtSec" integers with at least a 5s gap (e.g., 0, 6, 12, 18, 24, ...) starting at 0 up to durationSec - 25. NEVER put multiple orders at the same "spawnAtSec".
 5. Every order MUST have:
    - "id": unique string starting with "ai" (e.g. "ai1", "ai2", ...)
    - "customerId": one of c1..c6
    - "item": one of ["paneer", "biryani", "tikka", "noodles", "momos"]
    - "preferredKitchenId": one of ["spicehub", "tandoorhouse", "wokstation"]
    - "deadlineSec": integer between 20 and 42
-   - "spawnAtSec": integer >= 0 and < durationSec
+   - "spawnAtSec": integer >= 0 and < durationSec, with at least a 5s gap between orders
    - "reward": integer between 160 and 260
    - "label": short dish name (e.g. "Paneer Tikka", "Biryani Box", "Hakka Noodles")
-6. Stock solvability: After applying "kitchenStockOverrides" onto base kitchen stocks, total city-wide stock for EVERY item MUST be >= the number of orders requesting that item. Also every order's preferredKitchenId or at least one reachable kitchen must stock its item.`;
+6. "kitchenStockOverrides": optional nested object shaped exactly like { "spicehub": { "paneer": 1 } } — outer keys are valid kitchen IDs, inner keys are valid item IDs, and values are integers >= 0. Omit it or use {} for "rush" and "storm" themes.
+7. Stock solvability: After applying "kitchenStockOverrides" onto base kitchen stocks, total city-wide stock for EVERY item MUST be >= the number of orders requesting that item. Also every order's preferredKitchenId or at least one reachable kitchen must stock its item.`;
 }
 
 function getProviderLabel(provider) {
@@ -156,7 +157,7 @@ export default async function handler(req, res) {
             { role: 'user', content: prompt }
           ],
           response_format: { type: 'json_object' },
-          temperature: 0.7
+          temperature: 0.4
         }),
         signal: controller.signal
       });
@@ -186,7 +187,7 @@ export default async function handler(req, res) {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             responseMimeType: 'application/json',
-            temperature: 0.7
+            temperature: 0.4
           }
         }),
         signal: controller.signal
