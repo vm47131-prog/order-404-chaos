@@ -1,0 +1,213 @@
+{
+  "nodes": [
+    {
+      "id": "spicehub",
+      "type": "kitchen",
+      "name": "Spice Hub",
+      "x": 140,
+      "y": 100,
+      "capacity": 2,
+      "stock": {
+        "paneer": 5,
+        "biryani": 5
+      }
+    },
+    {
+      "id": "tandoorhouse",
+      "type": "kitchen",
+      "name": "Tandoor House",
+      "x": 450,
+      "y": 70,
+      "capacity": 2,
+      "stock": {
+        "paneer": 5,
+        "tikka": 5
+      }
+    },
+    {
+      "id": "wokstation",
+      "type": "kitchen",
+      "name": "Wok Station",
+      "x": 760,
+      "y": 110,
+      "capacity": 2,
+      "stock": {
+        "noodles": 5,
+        "momos": 5
+      }
+    },
+    {
+      "id": "c1",
+      "type": "customer",
+      "name": "Hostel Block B",
+      "tag": "Flatmates starving!",
+      "x": 120,
+      "y": 470
+    },
+    {
+      "id": "c2",
+      "type": "customer",
+      "name": "Metro Plaza",
+      "tag": "Exam night munchies",
+      "x": 340,
+      "y": 500
+    },
+    {
+      "id": "c3",
+      "type": "customer",
+      "name": "Lakeview Flat",
+      "tag": "Meeting in 5 min",
+      "x": 560,
+      "y": 480
+    },
+    {
+      "id": "c4",
+      "type": "customer",
+      "name": "Tech Park",
+      "tag": "Late shift crew",
+      "x": 780,
+      "y": 450
+    },
+    {
+      "id": "c5",
+      "type": "customer",
+      "name": "Old Chowk",
+      "tag": "Family dinner emergency",
+      "x": 250,
+      "y": 340
+    },
+    {
+      "id": "c6",
+      "type": "customer",
+      "name": "PG Lane",
+      "tag": "Midnight cravings",
+      "x": 680,
+      "y": 330
+    },
+    {
+      "id": "junction1",
+      "type": "junction",
+      "x": 280,
+      "y": 240
+    },
+    {
+      "id": "junction2",
+      "type": "junction",
+      "x": 620,
+      "y": 240
+    },
+    {
+      "id": "junction3",
+      "type": "junction",
+      "x": 450,
+      "y": 390
+    }
+  ],
+  "edges": [
+    { "id": "e1", "from": "spicehub", "to": "junction1", "distance": 120, "isBridge": false },
+    { "id": "e2", "from": "tandoorhouse", "to": "junction1", "distance": 180, "isBridge": false },
+    { "id": "e3", "from": "tandoorhouse", "to": "junction2", "distance": 180, "isBridge": false },
+    { "id": "e4", "from": "wokstation", "to": "junction2", "distance": 160, "isBridge": false },
+    { "id": "e5", "from": "junction1", "to": "junction2", "distance": 300, "isBridge": true },
+    { "id": "e6", "from": "junction1", "to": "c5", "distance": 75, "isBridge": false },
+    { "id": "e7", "from": "junction1", "to": "c1", "distance": 160, "isBridge": false },
+    { "id": "e8", "from": "junction1", "to": "junction3", "distance": 170, "isBridge": false },
+    { "id": "e9", "from": "junction2", "to": "c6", "distance": 80, "isBridge": false },
+    { "id": "e10", "from": "junction2", "to": "junction3", "distance": 170, "isBridge": false },
+    { "id": "e11", "from": "junction3", "to": "c2", "distance": 150, "isBridge": false },
+    { "id": "e12", "from": "junction3", "to": "c3", "distance": 130, "isBridge": false },
+    { "id": "e13", "from": "junction2", "to": "c4", "distance": 180, "isBridge": false },
+    { "id": "e14", "from": "spicehub", "to": "c1", "distance": 250, "isBridge": false },
+    { "id": "e15", "from": "wokstation", "to": "c4", "distance": 90, "isBridge": false }
+  ],
+  "riders": [
+    {
+      "id": "R1",
+      "name": "Ravi",
+      "color": "#fbbf24",
+      "baseNodeId": "spicehub",
+      "speed": 140
+    },
+    {
+      "id": "R2",
+      "name": "Priya",
+      "color": "#10b981",
+      "baseNodeId": "tandoorhouse",
+      "speed": 150
+    },
+    {
+      "id": "R3",
+      "name": "Arjun",
+      "color": "#3b82f6",
+      "baseNodeId": "wokstation",
+      "speed": 145
+    }
+  ],
+  "waves": [
+    {
+      "id": "wave-1",
+      "name": "Dinner Rush",
+      "durationSec": 75,
+      "rain": false,
+      "blockedEdgeId": null,
+      "kitchenStockOverrides": {},
+      "orders": [
+        { "id": "w1o1", "customerId": "c1", "item": "paneer", "preferredKitchenId": "spicehub", "deadlineSec": 38, "spawnAtSec": 0, "reward": 180, "label": "Paneer Tikka" },
+        { "id": "w1o2", "customerId": "c3", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 40, "spawnAtSec": 6, "reward": 220, "label": "Biryani Box" },
+        { "id": "w1o3", "customerId": "c4", "item": "momos", "preferredKitchenId": "wokstation", "deadlineSec": 36, "spawnAtSec": 13, "reward": 160, "label": "Momos Platter" },
+        { "id": "w1o4", "customerId": "c2", "item": "noodles", "preferredKitchenId": "wokstation", "deadlineSec": 42, "spawnAtSec": 21, "reward": 190, "label": "Hakka Noodles" },
+        { "id": "w1o5", "customerId": "c5", "item": "tikka", "preferredKitchenId": "tandoorhouse", "deadlineSec": 34, "spawnAtSec": 29, "reward": 200, "label": "Chicken Tikka" },
+        { "id": "w1o6", "customerId": "c6", "item": "paneer", "preferredKitchenId": "tandoorhouse", "deadlineSec": 38, "spawnAtSec": 38, "reward": 180, "label": "Paneer Tikka" },
+        { "id": "w1o7", "customerId": "c3", "item": "momos", "preferredKitchenId": "wokstation", "deadlineSec": 36, "spawnAtSec": 46, "reward": 160, "label": "Veg Momos" },
+        { "id": "w1o8", "customerId": "c1", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 44, "spawnAtSec": 54, "reward": 220, "label": "Biryani Special" }
+      ]
+    },
+    {
+      "id": "wave-2",
+      "name": "Stockout",
+      "durationSec": 80,
+      "rain": false,
+      "blockedEdgeId": null,
+      "kitchenStockOverrides": {
+        "spicehub": { "paneer": 1, "biryani": 4 }
+      },
+      "orders": [
+        { "id": "w2o1", "customerId": "c2", "item": "paneer", "preferredKitchenId": "spicehub", "deadlineSec": 24, "spawnAtSec": 0, "reward": 180, "label": "Paneer Tikka" },
+        { "id": "w2o2", "customerId": "c5", "item": "paneer", "preferredKitchenId": "spicehub", "deadlineSec": 26, "spawnAtSec": 2, "reward": 180, "label": "Paneer Butter" },
+        { "id": "w2o3", "customerId": "c1", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 28, "spawnAtSec": 5, "reward": 220, "label": "Biryani Box" },
+        { "id": "w2o4", "customerId": "c6", "item": "tikka", "preferredKitchenId": "tandoorhouse", "deadlineSec": 25, "spawnAtSec": 8, "reward": 200, "label": "Chicken Tikka" },
+        { "id": "w2o5", "customerId": "c4", "item": "momos", "preferredKitchenId": "wokstation", "deadlineSec": 27, "spawnAtSec": 12, "reward": 160, "label": "Momos Special" },
+        { "id": "w2o6", "customerId": "c3", "item": "noodles", "preferredKitchenId": "wokstation", "deadlineSec": 29, "spawnAtSec": 16, "reward": 190, "label": "Hakka Noodles" },
+        { "id": "w2o7", "customerId": "c2", "item": "paneer", "preferredKitchenId": "tandoorhouse", "deadlineSec": 26, "spawnAtSec": 20, "reward": 180, "label": "Paneer Tikka" },
+        { "id": "w2o8", "customerId": "c5", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 30, "spawnAtSec": 25, "reward": 220, "label": "Veg Biryani" },
+        { "id": "w2o9", "customerId": "c4", "item": "noodles", "preferredKitchenId": "wokstation", "deadlineSec": 28, "spawnAtSec": 30, "reward": 190, "label": "Schezwan Noodles" },
+        { "id": "w2o10", "customerId": "c1", "item": "tikka", "preferredKitchenId": "tandoorhouse", "deadlineSec": 32, "spawnAtSec": 35, "reward": 200, "label": "Tandoori Tikka" }
+      ]
+    },
+    {
+      "id": "wave-3",
+      "name": "Storm Mode",
+      "durationSec": 85,
+      "rain": true,
+      "blockedEdgeId": "e5",
+      "kitchenStockOverrides": {
+        "spicehub": { "paneer": 3, "biryani": 3 },
+        "tandoorhouse": { "paneer": 3, "tikka": 3 },
+        "wokstation": { "noodles": 3, "momos": 3 }
+      },
+      "orders": [
+        { "id": "w3o1", "customerId": "c1", "item": "paneer", "preferredKitchenId": "spicehub", "deadlineSec": 22, "spawnAtSec": 0, "reward": 200, "label": "Paneer Tikka" },
+        { "id": "w3o2", "customerId": "c4", "item": "momos", "preferredKitchenId": "wokstation", "deadlineSec": 24, "spawnAtSec": 2, "reward": 180, "label": "Steamed Momos" },
+        { "id": "w3o3", "customerId": "c5", "item": "tikka", "preferredKitchenId": "tandoorhouse", "deadlineSec": 23, "spawnAtSec": 5, "reward": 220, "label": "Chicken Tikka" },
+        { "id": "w3o4", "customerId": "c2", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 26, "spawnAtSec": 8, "reward": 240, "label": "Biryani Box" },
+        { "id": "w3o5", "customerId": "c6", "item": "noodles", "preferredKitchenId": "wokstation", "deadlineSec": 25, "spawnAtSec": 12, "reward": 210, "label": "Hakka Noodles" },
+        { "id": "w3o6", "customerId": "c3", "item": "paneer", "preferredKitchenId": "tandoorhouse", "deadlineSec": 24, "spawnAtSec": 16, "reward": 200, "label": "Paneer Special" },
+        { "id": "w3o7", "customerId": "c1", "item": "momos", "preferredKitchenId": "wokstation", "deadlineSec": 26, "spawnAtSec": 20, "reward": 180, "label": "Fried Momos" },
+        { "id": "w3o8", "customerId": "c4", "item": "tikka", "preferredKitchenId": "tandoorhouse", "deadlineSec": 25, "spawnAtSec": 25, "reward": 220, "label": "Tandoori Tikka" },
+        { "id": "w3o9", "customerId": "c2", "item": "noodles", "preferredKitchenId": "wokstation", "deadlineSec": 27, "spawnAtSec": 30, "reward": 210, "label": "Schezwan Noodles" },
+        { "id": "w3o10", "customerId": "c5", "item": "biryani", "preferredKitchenId": "spicehub", "deadlineSec": 28, "spawnAtSec": 35, "reward": 240, "label": "Veg Biryani" },
+        { "id": "w3o11", "customerId": "c6", "item": "paneer", "preferredKitchenId": "spicehub", "deadlineSec": 26, "spawnAtSec": 40, "reward": 200, "label": "Paneer Butter Masala" }
+      ]
+    }
+  ]
+}

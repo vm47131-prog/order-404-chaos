@@ -2,6 +2,142 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Game animations */
+@keyframes rain-fall {
+  0% {
+    transform: translateY(0);
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+
+@keyframes pulse-urgent {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.6;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes pulse-select {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes pulse-alert {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+@keyframes popup-float {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-40px);
+    opacity: 0;
+  }
+}
+
+@keyframes rider-glow {
+  0%, 100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes blocked-road {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: 30;
+  }
+}
+
+@keyframes map-shake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-2px, 2px); }
+  20% { transform: translate(2px, -2px); }
+  30% { transform: translate(-2px, -2px); }
+  40% { transform: translate(2px, 2px); }
+  50% { transform: translate(-2px, 2px); }
+  60% { transform: translate(2px, -2px); }
+  70% { transform: translate(-2px, -2px); }
+  80% { transform: translate(2px, 2px); }
+  90% { transform: translate(-2px, 2px); }
+}
+
+@keyframes hovered-path-pulse {
+  0%, 100% {
+    opacity: 0.8;
+    stroke-width: 6;
+  }
+  50% {
+    opacity: 1;
+    stroke-width: 7;
+  }
+}
+
+/* Apply animations */
+.rain-streak {
+  animation: rain-fall 1.5s linear infinite;
+}
+
+.pulse-urgent {
+  animation: pulse-urgent 1s ease-in-out infinite;
+}
+
+.pulse-select {
+  animation: pulse-select 1.5s ease-in-out infinite;
+}
+
+.pulse-alert {
+  animation: pulse-alert 1.5s ease-in-out infinite;
+}
+
+.popup-float {
+  animation: popup-float 2s ease-out forwards;
+}
+
+.rider-glow {
+  animation: rider-glow 2s ease-in-out infinite;
+}
+
+.rider-path {
+  stroke-dashoffset: 0;
+  animation: none;
+}
+
+.blocked-road {
+  animation: blocked-road 1s linear infinite;
+}
+
+.map-shake {
+  animation: map-shake 0.3s ease-in-out infinite;
+}
+
+.hovered-path-pulse {
+  animation: hovered-path-pulse 1.5s ease-in-out infinite;
+}
+
 html,
 body,
 #root {
