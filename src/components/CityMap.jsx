@@ -1,7 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { findPath } from '../engine/gameEngine';
+import { previewDispatch } from '../engine/ripplePreview';
+import { RippleSvgLayer, RippleBanner } from './RipplePreview';
 
-export default function CityMap({ state, onOrderSelect, onKitchenSelect, hoveredOrderId }) {
+export default function CityMap({
+  state,
+  onOrderSelect,
+  onKitchenSelect,
+  hoveredOrderId,
+  activePreview,
+  onPreviewAction
+}) {
   const svgRef = useRef(null);
 
   // Calculate rider position along path
@@ -56,13 +65,14 @@ export default function CityMap({ state, onOrderSelect, onKitchenSelect, hovered
   };
 
   const hoveredPath = getHoveredOrderPath();
+  const isShaking = state.chaos > 70 || (state.shakeRemaining || 0) > 0;
 
   return (
-    <div className="relative w-full h-full bg-slate-900">
+    <div className="relative w-full h-full bg-slate-900 overflow-hidden">
       <svg
         ref={svgRef}
         viewBox="0 0 900 540"
-        className={`w-full h-full ${state.chaos > 70 ? 'map-shake' : ''}`}
+        className={`w-full h-full ${isShaking ? 'map-shake' : ''}`}
         style={{ backgroundColor: '#0f172a' }}
       >
         {/* City blocks background */}
@@ -181,6 +191,9 @@ export default function CityMap({ state, onOrderSelect, onKitchenSelect, hovered
           />
         ))}
 
+        {/* Domino Vision SVG layer (pre-commit arcs + post-commit shockwaves) */}
+        <RippleSvgLayer state={state} preview={activePreview} />
+
         {/* Kitchen nodes */}
         {state.kitchens.map(kitchen => {
           const stockIssues = Object.entries(kitchen.stock).filter(([, qty]) => qty === 0);
@@ -190,7 +203,20 @@ export default function CityMap({ state, onOrderSelect, onKitchenSelect, hovered
             <g
               key={kitchen.id}
               className="cursor-pointer"
-              onClick={() => onKitchenSelect?.(kitchen.id)}
+              onClick={() => {
+                onPreviewAction?.(null);
+                onKitchenSelect?.(kitchen.id);
+              }}
+              onMouseEnter={() => {
+                if (state.selectedOrderId && onPreviewAction) {
+                  onPreviewAction(previewDispatch(state, state.selectedOrderId, kitchen.id));
+                }
+              }}
+              onMouseLeave={() => {
+                if (state.selectedOrderId && onPreviewAction) {
+                  onPreviewAction(null);
+                }
+              }}
             >
               {/* Kitchen icon */}
               <rect
@@ -465,6 +491,9 @@ export default function CityMap({ state, onOrderSelect, onKitchenSelect, hovered
           </text>
         ))}
       </svg>
+
+      {/* Domino Vision floating HUD pill */}
+      <RippleBanner preview={activePreview} />
     </div>
   );
 }

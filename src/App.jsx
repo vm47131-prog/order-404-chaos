@@ -12,13 +12,18 @@ import {
 import CityMap from './components/CityMap';
 import GameHUD from './components/GameHUD';
 import OrderRail from './components/OrderRail';
+import EndReport from './components/EndReport';
 
 function App() {
   const [phase, setPhase] = useState('title'); // title | playing | wave_clear | gameover
   const [gameState, setGameState] = useState(null);
   const [bestScore, setBestScore] = useState(loadBestScore());
+  const [isNewBest, setIsNewBest] = useState(false);
   const [hoveredOrderId, setHoveredOrderId] = useState(null);
+  const [activePreview, setActivePreview] = useState(null);
   const [hasDispatched, setHasDispatched] = useState(false);
+  const [hasRerouted, setHasRerouted] = useState(false);
+  const [rerouteHintTimedOut, setRerouteHintTimedOut] = useState(false);
   const animationRef = useRef(null);
   const lastTimeRef = useRef(Date.now());
 
@@ -28,8 +33,21 @@ function App() {
     setGameState(initialState);
     setPhase('playing');
     setHasDispatched(false);
+    setHasRerouted(false);
+    setRerouteHintTimedOut(false);
+    setActivePreview(null);
+    setIsNewBest(false);
     lastTimeRef.current = Date.now();
   };
+
+  // Auto-hide Domino Vision reroute hint after 8 seconds once dispatch hint is cleared
+  useEffect(() => {
+    if (!hasDispatched || hasRerouted || rerouteHintTimedOut) return;
+    const timer = setTimeout(() => {
+      setRerouteHintTimedOut(true);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [hasDispatched, hasRerouted, rerouteHintTimedOut]);
 
   // Start demo mode for title screen
   useEffect(() => {
@@ -56,15 +74,19 @@ function App() {
         // Update phase if game ended
         if (newState.phase === 'wave_clear' && phase === 'playing') {
           setPhase('wave_clear');
+          setActivePreview(null);
           if (newState.score > bestScore) {
             saveBestScore(newState.score);
             setBestScore(newState.score);
+            setIsNewBest(true);
           }
         } else if (newState.phase === 'gameover' && phase === 'playing') {
           setPhase('gameover');
+          setActivePreview(null);
           if (newState.score > bestScore) {
             saveBestScore(newState.score);
             setBestScore(newState.score);
+            setIsNewBest(true);
           }
         }
 
@@ -85,15 +107,19 @@ function App() {
 
   // Player actions
   const handleDispatch = (orderId, kitchenId) => {
+    setActivePreview(null);
     setGameState(prevState => dispatchOrder(prevState, orderId, kitchenId));
     setHasDispatched(true);
   };
 
   const handleReroute = (orderId, targetKitchenId) => {
+    setActivePreview(null);
     setGameState(prevState => rerouteOrder(prevState, orderId, targetKitchenId));
+    setHasRerouted(true);
   };
 
   const handleDrop = (orderId) => {
+    setActivePreview(null);
     setGameState(prevState => dropOrder(prevState, orderId));
   };
 
@@ -196,6 +222,10 @@ function App() {
 
   // Game screen
   if (phase === 'playing' && gameState) {
+    const hasPendingOrder = gameState.orders.some(o => o.spawnedAt !== null && o.status === 'pending');
+    const showDispatchHint = !hasDispatched && hasPendingOrder;
+    const showRerouteHint = hasDispatched && !hasRerouted && !rerouteHintTimedOut && hasPendingOrder;
+
     return (
       <div className="w-screen h-screen overflow-hidden bg-slate-950 flex flex-col">
         <GameHUD
@@ -213,12 +243,19 @@ function App() {
               onOrderSelect={handleOrderSelect}
               onKitchenSelect={handleKitchenSelect}
               hoveredOrderId={hoveredOrderId}
+              activePreview={activePreview}
+              onPreviewAction={setActivePreview}
             />
             
             {/* First-time hint banner */}
-            {!hasDispatched && gameState.orders.some(o => o.spawnedAt !== null && o.status === 'pending') && (
-              <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-green-600/95 text-white px-4 py-2 rounded-lg shadow-lg text-xs sm:text-sm font-bold max-w-[90%] text-center animate-pulse">
+            {showDispatchHint && (
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 bg-green-600/95 text-white px-4 py-2 rounded-lg shadow-lg text-xs sm:text-sm font-bold max-w-[90%] text-center animate-pulse">
                 👇 Tap Dispatch on a glowing ticket — watch the rider go!
+              </div>
+            )}
+            {showRerouteHint && (
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 bg-amber-500/95 text-slate-950 px-4 py-2 rounded-lg shadow-lg text-xs sm:text-sm font-bold max-w-[90%] text-center">
+                💡 Tip: Open Reroute to preview Domino impact before clicking
               </div>
             )}
           </div>
@@ -231,6 +268,7 @@ function App() {
               onReroute={handleReroute}
               onDrop={handleDrop}
               onHoverOrder={setHoveredOrderId}
+              onPreviewAction={setActivePreview}
             />
           </div>
         </div>
@@ -243,12 +281,19 @@ function App() {
               onOrderSelect={handleOrderSelect}
               onKitchenSelect={handleKitchenSelect}
               hoveredOrderId={hoveredOrderId}
+              activePreview={activePreview}
+              onPreviewAction={setActivePreview}
             />
 
             {/* First-time hint banner */}
-            {!hasDispatched && gameState.orders.some(o => o.spawnedAt !== null && o.status === 'pending') && (
-              <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-green-600/95 text-white px-6 py-3 rounded-lg shadow-lg text-sm font-bold animate-pulse">
+            {showDispatchHint && (
+              <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 bg-green-600/95 text-white px-6 py-3 rounded-lg shadow-lg text-sm font-bold animate-pulse">
                 👉 Click Dispatch on a glowing ticket — watch the rider go!
+              </div>
+            )}
+            {showRerouteHint && (
+              <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 bg-amber-500/95 text-slate-950 px-5 py-2.5 rounded-lg shadow-lg text-sm font-bold">
+                💡 Tip: Open Reroute to preview Domino impact before clicking
               </div>
             )}
           </div>
@@ -260,6 +305,7 @@ function App() {
               onReroute={handleReroute}
               onDrop={handleDrop}
               onHoverOrder={setHoveredOrderId}
+              onPreviewAction={setActivePreview}
             />
           </div>
         </div>
@@ -267,130 +313,19 @@ function App() {
     );
   }
 
-  // Wave Clear overlay
-  if (phase === 'wave_clear' && gameState) {
-    const currentWaveNum = parseInt(gameState.wave.id.split('-')[1]);
-    const hasNextWave = currentWaveNum < 3;
-
+  // Wave Clear / Game Over EndReport modal
+  if ((phase === 'wave_clear' || phase === 'gameover') && gameState) {
     return (
-      <div className="relative w-screen h-screen overflow-hidden bg-slate-950">
-        {/* Background city */}
-        <div className="absolute inset-0 opacity-20">
-          <CityMap state={gameState} hoveredOrderId={null} />
-        </div>
-
-        {/* Results overlay */}
-        <div className="absolute inset-0 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-slate-900 border-4 border-green-400 rounded-2xl p-6 sm:p-10 max-w-md w-full text-center shadow-2xl">
-            <h2 className="text-4xl sm:text-5xl font-black text-green-400 mb-4">
-              WAVE CLEAR!
-            </h2>
-            <p className="text-white text-lg sm:text-xl mb-6 sm:mb-8">
-              {gameState.wave.name} Complete
-            </p>
-
-            <div className="space-y-3 mb-6 sm:mb-8">
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Score:</span>
-                <span className="text-yellow-400 font-mono font-bold text-lg sm:text-xl">₹{gameState.score}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Best Score:</span>
-                <span className="text-yellow-400 font-mono font-bold text-lg sm:text-xl">₹{bestScore}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Delivered:</span>
-                <span className="text-green-400 font-bold">{gameState.deliveredCount}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Failed:</span>
-                <span className="text-red-400 font-bold">{gameState.failedCount}</span>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {hasNextWave && (
-                <button
-                  onClick={handlePlayAgain}
-                  className="w-full bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-black text-lg sm:text-xl px-8 py-3 rounded-xl transition-all"
-                >
-                  Next Wave →
-                </button>
-              )}
-              <button
-                onClick={() => startGame('wave-1')}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-base sm:text-lg px-8 py-3 rounded-xl transition-all"
-              >
-                Play Again
-              </button>
-              <button
-                onClick={() => setPhase('title')}
-                className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold px-8 py-3 rounded-xl transition-all"
-              >
-                Main Menu
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Game Over overlay
-  if (phase === 'gameover' && gameState) {
-    return (
-      <div className="relative w-screen h-screen overflow-hidden bg-slate-950">
-        {/* Background city */}
-        <div className="absolute inset-0 opacity-20">
-          <CityMap state={gameState} hoveredOrderId={null} />
-        </div>
-
-        {/* Results overlay */}
-        <div className="absolute inset-0 flex items-center justify-center bg-black/70 p-4">
-          <div className="bg-slate-900 border-4 border-red-500 rounded-2xl p-6 sm:p-10 max-w-md w-full text-center shadow-2xl">
-            <h2 className="text-4xl sm:text-5xl font-black text-red-500 mb-4">
-              GAME OVER
-            </h2>
-            <p className="text-slate-300 text-base sm:text-lg mb-6 sm:mb-8">
-              Chaos overwhelmed the city
-            </p>
-
-            <div className="space-y-3 mb-6 sm:mb-8">
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Score:</span>
-                <span className="text-yellow-400 font-mono font-bold text-lg sm:text-xl">₹{gameState.score}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Best Score:</span>
-                <span className="text-yellow-400 font-mono font-bold text-lg sm:text-xl">₹{bestScore}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Delivered:</span>
-                <span className="text-green-400 font-bold">{gameState.deliveredCount}</span>
-              </div>
-              <div className="flex justify-between items-center px-4 py-2 bg-slate-800 rounded">
-                <span className="text-slate-300">Failed:</span>
-                <span className="text-red-400 font-bold">{gameState.failedCount}</span>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <button
-                onClick={() => startGame(gameState.wave.id)}
-                className="w-full bg-gradient-to-r from-red-500 to-orange-600 hover:from-red-600 hover:to-orange-700 text-white font-black text-lg sm:text-xl px-8 py-3 rounded-xl transition-all"
-              >
-                Try Again
-              </button>
-              <button
-                onClick={() => setPhase('title')}
-                className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold px-8 py-3 rounded-xl transition-all"
-              >
-                Main Menu
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <EndReport
+        state={gameState}
+        phase={phase}
+        bestScore={bestScore}
+        isNewBest={isNewBest}
+        onNextWave={handlePlayAgain}
+        onRetryWave={() => startGame(gameState.wave.id)}
+        onPlayFullRun={() => startGame('wave-1')}
+        onMainMenu={() => setPhase('title')}
+      />
     );
   }
 

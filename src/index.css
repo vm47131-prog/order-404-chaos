@@ -96,6 +96,26 @@
   }
 }
 
+@keyframes ripple-march {
+  0% {
+    stroke-dashoffset: 28;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ripple-impact-pulse {
+  0%, 100% {
+    opacity: 0.95;
+    stroke-width: 2.5;
+  }
+  50% {
+    opacity: 0.4;
+    stroke-width: 4;
+  }
+}
+
 /* Apply animations */
 .rain-streak {
   animation: rain-fall 1.5s linear infinite;
@@ -136,6 +156,18 @@
 
 .hovered-path-pulse {
   animation: hovered-path-pulse 1.5s ease-in-out infinite;
+}
+
+.ripple-march {
+  animation: ripple-march 0.9s linear infinite;
+}
+
+.ripple-march-fast {
+  animation: ripple-march 0.55s linear infinite;
+}
+
+.ripple-impact-pulse {
+  animation: ripple-impact-pulse 0.8s ease-in-out infinite;
 }
 
 html,

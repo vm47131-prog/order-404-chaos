@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Clock, Package, AlertCircle, RefreshCw } from 'lucide-react';
+import { previewDispatch, previewReroute, previewDrop } from '../engine/ripplePreview';
 
-export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHoverOrder }) {
+export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHoverOrder, onPreviewAction }) {
   const [rerouteOrderId, setRerouteOrderId] = useState(null);
 
   // Get active orders (pending, queued, or active) sorted by urgency
@@ -30,6 +31,10 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
     return kitchen?.stock[item] || 0;
   };
 
+  const getOtherKitchens = (order) => {
+    return state.kitchens.filter(k => k.id !== order.preferredKitchenId);
+  };
+
   const getAlternateKitchens = (order) => {
     return state.kitchens.filter(k => 
       k.stock[order.item] && k.stock[order.item] > 0 && k.id !== order.preferredKitchenId
@@ -37,12 +42,19 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
   };
 
   const handleDispatch = (order) => {
+    onPreviewAction?.(null);
     onDispatch(order.id, order.preferredKitchenId);
   };
 
   const handleReroute = (order, targetKitchenId) => {
+    onPreviewAction?.(null);
     onReroute(order.id, targetKitchenId);
     setRerouteOrderId(null);
+  };
+
+  const handleDrop = (orderId) => {
+    onPreviewAction?.(null);
+    onDrop(orderId);
   };
 
   const firstPendingOrder = activeOrders.find(o => o.status === 'pending');
@@ -70,6 +82,7 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
               const timeRatio = order.timeRemaining / order.deadlineSec;
               const isUrgent = timeRatio < 0.3;
               const alternates = getAlternateKitchens(order);
+              const otherKitchens = getOtherKitchens(order);
               const showingReroute = rerouteOrderId === order.id;
               const isFirstPending = order.id === firstPendingOrder?.id;
 
@@ -153,19 +166,52 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                   )}
 
                   {/* Reroute options */}
-                  {showingReroute && alternates.length > 0 && (
-                    <div className="mb-2 p-2 bg-slate-700 rounded">
-                      <div className="text-xs text-slate-300 mb-1 font-semibold">Reroute to:</div>
-                      <div className="space-y-1">
-                        {alternates.map(kitchen => (
-                          <button
-                            key={kitchen.id}
-                            onClick={() => handleReroute(order, kitchen.id)}
-                            className="w-full text-left px-2 py-1 bg-slate-600 hover:bg-slate-500 rounded text-xs text-white transition-colors"
-                          >
-                            {kitchen.name} ({kitchen.stock[order.item]} {order.item})
-                          </button>
-                        ))}
+                  {showingReroute && otherKitchens.length > 0 && (
+                    <div className="mb-2 p-2 bg-slate-900/90 border border-slate-600 rounded-lg">
+                      <div className="text-[11px] text-slate-300 mb-1.5 font-semibold flex items-center justify-between">
+                        <span>Reroute to kitchen:</span>
+                        <span className="text-slate-400">Stock • Load</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {otherKitchens.map(kitchen => {
+                          const kStock = kitchen.stock[order.item] || 0;
+                          const rPreview = previewReroute(state, order.id, kitchen.id);
+                          const isOut = kStock <= 0;
+                          const tagColor =
+                            rPreview?.severity === 'critical'
+                              ? 'bg-red-600 text-white'
+                              : rPreview?.severity === 'warn'
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-emerald-500 text-slate-950';
+
+                          return (
+                            <button
+                              key={kitchen.id}
+                              type="button"
+                              disabled={isOut}
+                              onClick={() => handleReroute(order, kitchen.id)}
+                              onMouseEnter={() => onPreviewAction?.(rPreview)}
+                              onMouseLeave={() => onPreviewAction?.(null)}
+                              onFocus={() => onPreviewAction?.(rPreview)}
+                              onBlur={() => onPreviewAction?.(null)}
+                              className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors border ${
+                                isOut
+                                  ? 'bg-slate-800/70 border-slate-700 text-slate-500 cursor-not-allowed'
+                                  : 'bg-slate-700 hover:bg-slate-600 border-slate-600 text-white'
+                              }`}
+                            >
+                              <div className="flex flex-col items-start min-w-0">
+                                <span className="font-bold truncate">{kitchen.name}</span>
+                                <span className="text-[11px] text-slate-300">
+                                  {kStock} {order.item} • {kitchen.queueLoad}/{kitchen.capacity} cap
+                                </span>
+                              </div>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${tagColor}`}>
+                                {isOut ? 'OUT' : rPreview?.badgeText || 'SAFE'}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -175,8 +221,10 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                     <div className="flex gap-2">
                       <button
                         onClick={() => handleDispatch(order)}
+                        onMouseEnter={() => onPreviewAction?.(previewDispatch(state, order.id, order.preferredKitchenId))}
+                        onMouseLeave={() => onPreviewAction?.(null)}
                         disabled={stock === 0}
-                        className={`flex-1 py-2 rounded-lg font-bold text-xs transition-all ${
+                        className={`flex-1 min-h-[40px] py-2 rounded-lg font-bold text-xs transition-all ${
                           stock === 0
                             ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
                             : isFirstPending
@@ -188,8 +236,16 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                       </button>
                       
                       <button
-                        onClick={() => setRerouteOrderId(showingReroute ? null : order.id)}
-                        className="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs transition-colors flex items-center gap-1"
+                        onClick={() => {
+                          const nextId = showingReroute ? null : order.id;
+                          setRerouteOrderId(nextId);
+                          if (!nextId) onPreviewAction?.(null);
+                        }}
+                        className={`px-3 min-h-[40px] py-2 rounded-lg font-bold text-xs transition-colors flex items-center gap-1 ${
+                          showingReroute
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white'
+                        }`}
                         title="Reroute to another kitchen"
                       >
                         <RefreshCw size={14} />
@@ -197,8 +253,10 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                       </button>
 
                       <button
-                        onClick={() => onDrop(order.id)}
-                        className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
+                        onClick={() => handleDrop(order.id)}
+                        onMouseEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onMouseLeave={() => onPreviewAction?.(null)}
+                        className="px-3 min-h-[40px] py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
                         title="Drop order (small penalty)"
                       >
                         ✕
@@ -209,16 +267,22 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                   {order.status === 'queued' && alternates.length > 0 && (
                     <div className="flex gap-2">
                       <button
-                        onClick={() => setRerouteOrderId(showingReroute ? null : order.id)}
-                        className="flex-1 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs transition-colors flex items-center justify-center gap-1"
+                        onClick={() => {
+                          const nextId = showingReroute ? null : order.id;
+                          setRerouteOrderId(nextId);
+                          if (!nextId) onPreviewAction?.(null);
+                        }}
+                        className="flex-1 min-h-[40px] py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-xs transition-colors flex items-center justify-center gap-1"
                       >
                         <RefreshCw size={14} />
                         {showingReroute ? 'Cancel' : 'Reroute'}
                       </button>
 
                       <button
-                        onClick={() => onDrop(order.id)}
-                        className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
+                        onClick={() => handleDrop(order.id)}
+                        onMouseEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onMouseLeave={() => onPreviewAction?.(null)}
+                        className="px-3 min-h-[40px] py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
                         title="Drop order (small penalty)"
                       >
                         ✕

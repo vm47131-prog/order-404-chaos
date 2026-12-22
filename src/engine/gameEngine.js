@@ -1,4 +1,5 @@
 // Pure JavaScript game engine - NO React imports
+import { previewDispatch, previewReroute, previewDrop } from './ripplePreview';
 
 // Graph pathfinding using Dijkstra
 export function findPath(city, fromNodeId, toNodeId, blockedEdgeId = null) {
@@ -117,19 +118,35 @@ export function createInitialGameState(cityData, waveId, mode = 'playing') {
     trust: 100,
     chaos: 0,
     combo: 0,
+    peakCombo: 0,
     deliveredCount: 0,
     failedCount: 0,
     events: [],
     popups: [],
+    ripples: [],
+    dominoChains: [],
+    kitchenIncidents: Object.fromEntries(
+      kitchens.map(k => [k.id, { overloads: 0, stockouts: 0, expiries: 0 }])
+    ),
+    shakeRemaining: 0,
     selectedOrderId: null
   };
 }
 
 // Main game tick
 export function tickGame(state, dtSec) {
-  const newState = { ...state, elapsed: state.elapsed + dtSec };
+  const newState = {
+    ...state,
+    elapsed: state.elapsed + dtSec,
+    shakeRemaining: Math.max(0, (state.shakeRemaining || 0) - dtSec)
+  };
   const newPopups = state.popups.map(p => ({ ...p, age: p.age + dtSec })).filter(p => p.age < 2);
+  const newRipples = (state.ripples || [])
+    .map(r => ({ ...r, ageSec: r.ageSec + dtSec }))
+    .filter(r => r.ageSec < r.durationSec);
   const newEvents = [...state.events];
+  const newDominoChains = [...(state.dominoChains || [])];
+  const newKitchenIncidents = { ...(state.kitchenIncidents || {}) };
 
   // Spawn orders
   const newOrders = state.orders.map(order => {
@@ -159,7 +176,16 @@ export function tickGame(state, dtSec) {
         newState.combo = 0;
         newState.failedCount++;
 
+        const kitchenId = order.assignedKitchenId || order.preferredKitchenId;
+        if (kitchenId && newKitchenIncidents[kitchenId]) {
+          newKitchenIncidents[kitchenId] = {
+            ...newKitchenIncidents[kitchenId],
+            expiries: newKitchenIncidents[kitchenId].expiries + 1
+          };
+        }
+
         const customerNode = state.city.nodes.find(n => n.id === order.customerId);
+        const kitchenNode = state.kitchens.find(k => k.id === kitchenId);
         newPopups.push({
           id: `exp-${order.id}`,
           x: customerNode.x,
@@ -168,6 +194,31 @@ export function tickGame(state, dtSec) {
           color: '#ef4444',
           age: 0
         });
+
+        newRipples.push({
+          id: `ripple-exp-${order.id}-${newState.elapsed}`,
+          originNodeId: order.customerId,
+          affectedNodeIds: kitchenId ? [kitchenId] : [],
+          affectedOrderIds: [order.id],
+          severity: 'critical',
+          ageSec: 0,
+          durationSec: 1.4
+        });
+
+        newDominoChains.push({
+          id: `chain-exp-${order.id}`,
+          severity: 'critical',
+          chaosImpact: chaosGain,
+          kitchenId,
+          steps: [
+            `${order.label} timed out`,
+            kitchenNode ? `Assigned: ${kitchenNode.name}` : 'Unfulfilled order',
+            `Missed ${customerNode.name}`,
+            `Expired (+${chaosGain}% Chaos)`
+          ]
+        });
+
+        newState.shakeRemaining = 0.45;
 
         newEvents.push({
           time: newState.elapsed,
@@ -203,6 +254,7 @@ export function tickGame(state, dtSec) {
           
           newState.score += totalReward;
           newState.combo++;
+          newState.peakCombo = Math.max(newState.peakCombo || 0, newState.combo);
           newState.deliveredCount++;
           newState.chaos = Math.max(0, newState.chaos - 4);
 
@@ -308,7 +360,10 @@ export function tickGame(state, dtSec) {
     riders: updatedRiders,
     kitchens: updatedKitchens,
     events: newEvents,
-    popups: newPopups
+    popups: newPopups,
+    ripples: newRipples,
+    dominoChains: newDominoChains,
+    kitchenIncidents: newKitchenIncidents
   };
 }
 
@@ -327,6 +382,8 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
   const kitchen = state.kitchens.find(k => k.id === kitchenId);
   if (!kitchen) return state;
 
+  const impact = previewDispatch(state, orderId, kitchenId);
+
   // Check stock
   if (!kitchen.stock[order.item] || kitchen.stock[order.item] <= 0) {
     const newPopups = [...state.popups, {
@@ -338,9 +395,32 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
       age: 0
     }];
 
+    const newKitchenIncidents = { ...(state.kitchenIncidents || {}) };
+    if (newKitchenIncidents[kitchenId]) {
+      newKitchenIncidents[kitchenId] = {
+        ...newKitchenIncidents[kitchenId],
+        stockouts: newKitchenIncidents[kitchenId].stockouts + 1
+      };
+    }
+
+    const newRipples = [
+      ...(state.ripples || []),
+      {
+        id: `ripple-stock-${orderId}-${state.elapsed}`,
+        originNodeId: kitchenId,
+        affectedNodeIds: [order.customerId],
+        affectedOrderIds: [orderId],
+        severity: 'critical',
+        ageSec: 0,
+        durationSec: 1.4
+      }
+    ];
+
     return {
       ...state,
       popups: newPopups,
+      ripples: newRipples,
+      kitchenIncidents: newKitchenIncidents,
       events: [...state.events, {
         time: state.elapsed,
         type: 'stock_error',
@@ -405,11 +485,12 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
     distance: pathToKitchen.distance + pathToCustomer.distance
   };
 
-  // Update kitchen stock
+  // Update kitchen stock & queue load
   const updatedKitchens = state.kitchens.map(k => {
     if (k.id === kitchenId) {
       return {
         ...k,
+        queueLoad: k.queueLoad + 1,
         stock: {
           ...k.stock,
           [order.item]: k.stock[order.item] - 1
@@ -419,14 +500,25 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
     return k;
   });
 
-  // Update order
+  // Update order & apply prep delay to affected orders if overloaded
+  const affectedSet = new Set(impact?.affectedOrderIds || []);
+  const prepDelaySec = impact?.prepDelaySec || 0;
+
   const updatedOrders = state.orders.map(o => {
     if (o.id === orderId) {
-      return {
+      const next = {
         ...o,
         status: 'active',
         assignedKitchenId: kitchenId,
         assignedRiderId: selectedRider.id
+      };
+      delete next.reroutedTo;
+      return next;
+    }
+    if (affectedSet.has(o.id) && prepDelaySec > 0) {
+      return {
+        ...o,
+        timeRemaining: Math.max(0.1, o.timeRemaining - prepDelaySec)
       };
     }
     return o;
@@ -448,12 +540,77 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
   });
 
   const customerNode = state.city.nodes.find(n => n.id === order.customerId);
-  
+  let nextTrust = state.trust;
+  let nextChaos = state.chaos;
+  let nextShakeRemaining = state.shakeRemaining || 0;
+  const newRipples = [...(state.ripples || [])];
+  const newDominoChains = [...(state.dominoChains || [])];
+  const newKitchenIncidents = { ...(state.kitchenIncidents || {}) };
+  const newPopups = [...state.popups];
+  const extraEvents = [];
+
+  if (impact && impact.overloadsKitchen && impact.chaosDelta > 0) {
+    nextTrust = Math.max(0, nextTrust + impact.trustDelta);
+    nextChaos = Math.min(100, nextChaos + impact.chaosDelta);
+    if (impact.severity === 'critical' || impact.chaosDelta >= 10) {
+      nextShakeRemaining = 0.45;
+    }
+    if (newKitchenIncidents[kitchenId]) {
+      newKitchenIncidents[kitchenId] = {
+        ...newKitchenIncidents[kitchenId],
+        overloads: newKitchenIncidents[kitchenId].overloads + 1
+      };
+    }
+    newRipples.push({
+      id: `ripple-disp-${orderId}-${state.elapsed}`,
+      originNodeId: kitchenId,
+      affectedNodeIds: impact.affectedCustomerIds,
+      affectedOrderIds: impact.affectedOrderIds,
+      severity: impact.severity,
+      ageSec: 0,
+      durationSec: 1.4
+    });
+    newDominoChains.push({
+      id: `chain-disp-${orderId}-${state.elapsed}`,
+      severity: impact.severity,
+      chaosImpact: impact.chaosDelta,
+      kitchenId,
+      steps: [
+        `Dispatched ${order.label}`,
+        `Assigned to ${kitchen.name}`,
+        `Queue overload (${impact.queueAfter}/${impact.capacity})`,
+        `${impact.affectedOrderIds.length} orders delayed (+${impact.chaosDelta}% Chaos)`
+      ]
+    });
+    newPopups.push({
+      id: `ov-disp-${kitchenId}-${Date.now()}`,
+      x: kitchen.x,
+      y: kitchen.y,
+      text: `OVERLOAD +${impact.chaosDelta}%`,
+      color: '#ef4444',
+      age: 0
+    });
+    extraEvents.push({
+      time: state.elapsed,
+      type: 'domino_overload',
+      kitchenId,
+      chaosDelta: impact.chaosDelta,
+      message: `${kitchen.name} overloaded (${impact.queueAfter}/${impact.capacity}) — ${impact.affectedOrderIds.length} orders delayed!`
+    });
+  }
+
   return {
     ...state,
     orders: updatedOrders,
     riders: updatedRiders,
     kitchens: updatedKitchens,
+    trust: nextTrust,
+    chaos: nextChaos,
+    shakeRemaining: nextShakeRemaining,
+    ripples: newRipples,
+    dominoChains: newDominoChains,
+    kitchenIncidents: newKitchenIncidents,
+    popups: newPopups,
     selectedOrderId: null,
     events: [...state.events, {
       time: state.elapsed,
@@ -462,7 +619,7 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
       riderId: selectedRider.id,
       kitchenId,
       message: `${selectedRider.name} picking up ${order.label} from ${kitchen.name} → ${customerNode.name}`
-    }]
+    }, ...extraEvents]
   };
 }
 
@@ -475,8 +632,16 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
 
   const targetKitchen = state.kitchens.find(k => k.id === targetKitchenId);
   if (!targetKitchen || !targetKitchen.stock[order.item] || targetKitchen.stock[order.item] <= 0) {
+    const newKitchenIncidents = { ...(state.kitchenIncidents || {}) };
+    if (targetKitchen && newKitchenIncidents[targetKitchenId]) {
+      newKitchenIncidents[targetKitchenId] = {
+        ...newKitchenIncidents[targetKitchenId],
+        stockouts: newKitchenIncidents[targetKitchenId].stockouts + 1
+      };
+    }
     return {
       ...state,
+      kitchenIncidents: newKitchenIncidents,
       events: [...state.events, {
         time: state.elapsed,
         type: 'reroute_failed',
@@ -486,23 +651,123 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
     };
   }
 
+  const impact = previewReroute(state, orderId, targetKitchenId);
+  const affectedSet = new Set(impact?.affectedOrderIds || []);
+  const prepDelaySec = impact?.prepDelaySec || 0;
+
   const updatedOrders = state.orders.map(o => {
     if (o.id === orderId) {
-      return { ...o, preferredKitchenId: targetKitchenId, status: 'pending' };
+      return {
+        ...o,
+        preferredKitchenId: targetKitchenId,
+        reroutedTo: targetKitchenId,
+        status: 'pending'
+      };
+    }
+    if (affectedSet.has(o.id) && prepDelaySec > 0) {
+      return {
+        ...o,
+        timeRemaining: Math.max(0.1, o.timeRemaining - prepDelaySec)
+      };
     }
     return o;
   });
 
+  let nextTrust = state.trust;
+  let nextChaos = state.chaos;
+  let nextShakeRemaining = state.shakeRemaining || 0;
+  const newRipples = [...(state.ripples || [])];
+  const newDominoChains = [...(state.dominoChains || [])];
+  const newKitchenIncidents = { ...(state.kitchenIncidents || {}) };
+  const newPopups = [...state.popups];
+  const extraEvents = [];
+
+  if (impact && impact.overloadsKitchen && impact.chaosDelta > 0) {
+    nextTrust = Math.max(0, nextTrust + impact.trustDelta);
+    nextChaos = Math.min(100, nextChaos + impact.chaosDelta);
+    if (impact.severity === 'critical' || impact.chaosDelta >= 10) {
+      nextShakeRemaining = 0.45;
+    }
+    if (newKitchenIncidents[targetKitchenId]) {
+      newKitchenIncidents[targetKitchenId] = {
+        ...newKitchenIncidents[targetKitchenId],
+        overloads: newKitchenIncidents[targetKitchenId].overloads + 1
+      };
+    }
+
+    const fromKitchen = state.kitchens.find(k => k.id === order.preferredKitchenId);
+    const fromStock = fromKitchen?.stock[order.item] || 0;
+
+    newRipples.push({
+      id: `ripple-reroute-${orderId}-${state.elapsed}`,
+      originNodeId: targetKitchenId,
+      affectedNodeIds: impact.affectedCustomerIds,
+      affectedOrderIds: impact.affectedOrderIds,
+      severity: impact.severity,
+      ageSec: 0,
+      durationSec: 1.4
+    });
+
+    newDominoChains.push({
+      id: `chain-reroute-${orderId}-${state.elapsed}`,
+      severity: impact.severity,
+      chaosImpact: impact.chaosDelta,
+      kitchenId: targetKitchenId,
+      steps: [
+        fromStock === 0
+          ? `${order.item} out at ${fromKitchen?.name || 'origin'}`
+          : `Left ${fromKitchen?.name || 'origin'}`,
+        `Rerouted to ${targetKitchen.name}`,
+        `Queue overload (${impact.queueAfter}/${impact.capacity})`,
+        `${impact.affectedOrderIds.length} orders delayed (+${impact.chaosDelta}% Chaos)`
+      ]
+    });
+
+    newPopups.push({
+      id: `ov-reroute-${targetKitchenId}-${Date.now()}`,
+      x: targetKitchen.x,
+      y: targetKitchen.y,
+      text: `CASCADE +${impact.chaosDelta}%`,
+      color: '#ef4444',
+      age: 0
+    });
+
+    extraEvents.push({
+      time: state.elapsed,
+      type: 'domino_overload',
+      kitchenId: targetKitchenId,
+      chaosDelta: impact.chaosDelta,
+      message: `Reroute overloaded ${targetKitchen.name} (${impact.queueAfter}/${impact.capacity}) — +${impact.chaosDelta}% Chaos!`
+    });
+  } else {
+    newRipples.push({
+      id: `ripple-reroute-ok-${orderId}-${state.elapsed}`,
+      originNodeId: targetKitchenId,
+      affectedNodeIds: [order.customerId],
+      affectedOrderIds: [],
+      severity: impact?.severity || 'safe',
+      ageSec: 0,
+      durationSec: 1.0
+    });
+  }
+
   return {
     ...state,
     orders: updatedOrders,
+    trust: nextTrust,
+    chaos: nextChaos,
+    shakeRemaining: nextShakeRemaining,
+    ripples: newRipples,
+    dominoChains: newDominoChains,
+    kitchenIncidents: newKitchenIncidents,
+    popups: newPopups,
     events: [...state.events, {
       time: state.elapsed,
       type: 'order_rerouted',
       orderId,
       kitchenId: targetKitchenId,
       message: `Order ${order.label} rerouted to ${targetKitchen.name}`
-    }]
+    }, ...extraEvents]
   };
 }
 
@@ -513,8 +778,9 @@ export function dropOrder(state, orderId) {
     return state;
   }
 
-  const trustLoss = 5;
-  const chaosGain = 6;
+  const impact = previewDrop(state, orderId);
+  const trustLoss = Math.abs(impact?.trustDelta ?? -5);
+  const chaosGain = impact?.chaosDelta ?? 6;
 
   const updatedOrders = state.orders.map(o => {
     if (o.id === orderId) {
@@ -524,6 +790,18 @@ export function dropOrder(state, orderId) {
   });
 
   const customerNode = state.city.nodes.find(n => n.id === order.customerId);
+  const newRipples = [
+    ...(state.ripples || []),
+    {
+      id: `ripple-drop-${orderId}-${state.elapsed}`,
+      originNodeId: order.customerId,
+      affectedNodeIds: [],
+      affectedOrderIds: [orderId],
+      severity: 'warn',
+      ageSec: 0,
+      durationSec: 1.2
+    }
+  ];
 
   return {
     ...state,
@@ -533,6 +811,7 @@ export function dropOrder(state, orderId) {
     combo: 0,
     failedCount: state.failedCount + 1,
     selectedOrderId: null,
+    ripples: newRipples,
     popups: [...state.popups, {
       id: `drop-${orderId}-${Date.now()}`,
       x: customerNode.x,
