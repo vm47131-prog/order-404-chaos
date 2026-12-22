@@ -4,7 +4,7 @@
 
 A fast-paced 2D arcade strategy game where you manage a live food-delivery city grid under stockouts, kitchen overloads, and storm closures. Every dispatch, reroute, or drop creates real chain-reaction ripples across the city.
 
-- **Live Demo:** TBD — add after deploy
+- **Live Demo:** https://order-404-chaos.vercel.app/
 - **Demo Video:** TBD — add after deploy
 
 ---

@@ -41,6 +41,25 @@ function buildPrompt(cityData, theme) {
       ? 'Theme: RUSH. Set "rain": false, "blockedEdgeId": null, and create a fast-paced 8-10 order dinner rush.'
       : 'Theme: STOCKOUT. Set "rain": false, "blockedEdgeId": null, and use "kitchenStockOverrides" so one kitchen runs low on a shared item (e.g. spicehub paneer: 1) forcing smart reroutes without making total city stock < total item demand.';
 
+  const skeleton = {
+    id: `wave-ai-${theme}-example`,
+    name: 'Example Wave',
+    durationSec: 80,
+    rain: theme === 'storm',
+    blockedEdgeId: theme === 'storm' ? 'e5' : null,
+    kitchenStockOverrides: theme === 'stockout' ? { spicehub: { paneer: 1 } } : {},
+    orders: [
+      { id: 'ai1', customerId: 'c1', item: 'paneer', preferredKitchenId: 'spicehub', deadlineSec: 30, spawnAtSec: 0, reward: 200, label: 'Paneer Tikka' },
+      { id: 'ai2', customerId: 'c2', item: 'biryani', preferredKitchenId: 'spicehub', deadlineSec: 32, spawnAtSec: 6, reward: 210, label: 'Biryani Box' },
+      { id: 'ai3', customerId: 'c3', item: 'biryani', preferredKitchenId: 'spicehub', deadlineSec: 32, spawnAtSec: 12, reward: 210, label: 'Biryani Box' },
+      { id: 'ai4', customerId: 'c1', item: 'tikka', preferredKitchenId: 'tandoorhouse', deadlineSec: 30, spawnAtSec: 18, reward: 200, label: 'Tandoori Tikka' },
+      { id: 'ai5', customerId: 'c2', item: 'tikka', preferredKitchenId: 'tandoorhouse', deadlineSec: 34, spawnAtSec: 24, reward: 220, label: 'Tikka Roll' },
+      { id: 'ai6', customerId: 'c3', item: 'noodles', preferredKitchenId: 'wokstation', deadlineSec: 30, spawnAtSec: 30, reward: 200, label: 'Hakka Noodles' },
+      { id: 'ai7', customerId: 'c4', item: 'momos', preferredKitchenId: 'wokstation', deadlineSec: 32, spawnAtSec: 36, reward: 210, label: 'Steamed Momos' },
+      { id: 'ai8', customerId: 'c5', item: 'momos', preferredKitchenId: 'wokstation', deadlineSec: 34, spawnAtSec: 42, reward: 220, label: 'Momo Platter' }
+    ]
+  };
+
   return `You are the Scenario Architect for the food-delivery dispatch game "Order 404: Domino Rush".
 Generate ONE valid, solvable wave JSON object matching the exact schema below. Return ONLY raw JSON (no markdown fences, no commentary).
 
@@ -52,6 +71,11 @@ City Graph:
 - Bridge edge ID: "e5"
 
 ${themeRule}
+
+Mandatory JSON skeleton (ALL top-level keys and ALL order keys; adapt values to the requested theme):
+${JSON.stringify(skeleton, null, 2)}
+
+**"NEVER omit ANY top-level key — always include \`"rain"\` (boolean), \`"blockedEdgeId"\` (string or \`null\`), and \`"kitchenStockOverrides"\` (object, \`{}\` if none)."**
 
 Strict Rules:
 1. "id": unique string matching ^wave-ai-[a-z0-9-]+$ (lowercase letters, numbers, and hyphens only; no underscores or spaces), e.g. "wave-ai-${theme}-${Date.now().toString(36)}".
