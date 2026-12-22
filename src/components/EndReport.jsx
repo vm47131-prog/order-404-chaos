@@ -14,9 +14,15 @@ export default function EndReport({
   onMainMenu
 }) {
   const isClear = phase === 'wave_clear';
-  const isAiWave = state.wave.id.startsWith('wave-ai');
-  const currentWaveNum = parseInt(state.wave.id.split('-')[1], 10);
-  const waveTitleLabel = isAiWave ? 'AI Wave' : `Wave ${currentWaveNum}`;
+  const waveId = typeof state.wave?.id === 'string' ? state.wave.id : '';
+  const isAiWave = waveId.startsWith('wave-ai');
+  const numericWaveMatch = /^wave-(\d+)$/i.exec(waveId);
+  const waveTitleLabel = isAiWave
+    ? 'AI Wave'
+    : numericWaveMatch
+    ? `Wave ${numericWaveMatch[1]}`
+    : 'Custom Wave';
+  const showNewBest = isNewBest && state.score > 0;
 
   // Find biggest domino chain by chaosImpact
   const chains = state.dominoChains || [];
@@ -86,7 +92,7 @@ export default function EndReport({
             <div className="bg-slate-800 rounded-xl p-3 flex flex-col">
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs text-slate-400">Best Score</span>
-                {isNewBest && (
+                {showNewBest && (
                   <span className="bg-yellow-400 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded-full animate-pulse">
                     NEW BEST!
                   </span>
@@ -136,6 +142,11 @@ export default function EndReport({
                     )}
                   </React.Fragment>
                 ))}
+              </div>
+            ) : state.failedCount > 0 ? (
+              <div className="inline-flex items-center gap-1.5 bg-amber-500/20 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-lg text-xs font-bold">
+                <CheckCircle2 size={14} />
+                No overload cascades — {state.failedCount} order{state.failedCount === 1 ? '' : 's'} expired or dropped.
               </div>
             ) : (
               <div className="inline-flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-3 py-1.5 rounded-lg text-xs font-bold">

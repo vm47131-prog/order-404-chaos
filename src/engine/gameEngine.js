@@ -73,6 +73,20 @@ export function findPath(city, fromNodeId, toNodeId, blockedEdgeId = null) {
   return { nodeIds, points, distance: distances.get(toNodeId) };
 }
 
+// Count orders currently committed to a kitchen's queue:
+// active/queued orders assigned to it plus pending orders already rerouted to it.
+export function countCommittedKitchenQueue(orders, kitchenId) {
+  let count = 0;
+  for (const o of orders) {
+    if ((o.status === 'queued' || o.status === 'active') && o.assignedKitchenId === kitchenId) {
+      count++;
+    } else if (o.status === 'pending' && o.reroutedTo === kitchenId) {
+      count++;
+    }
+  }
+  return count;
+}
+
 // Create initial game state
 export function createInitialGameState(cityData, waveId, mode = 'playing') {
   const wave = cityData.waves.find(w => w.id === waveId);
@@ -103,7 +117,8 @@ export function createInitialGameState(cityData, waveId, mode = 'playing') {
     assignedKitchenId: null,
     assignedRiderId: null,
     timeRemaining: o.deadlineSec,
-    spawnedAt: null
+    spawnedAt: null,
+    overloadPenaltyApplied: false
   }));
 
   return {
@@ -121,6 +136,8 @@ export function createInitialGameState(cityData, waveId, mode = 'playing') {
     peakCombo: 0,
     deliveredCount: 0,
     failedCount: 0,
+    controlledDrops: 0,
+    lastAction: null,
     events: [],
     popups: [],
     ripples: [],
@@ -138,7 +155,8 @@ export function tickGame(state, dtSec) {
   const newState = {
     ...state,
     elapsed: state.elapsed + dtSec,
-    shakeRemaining: Math.max(0, (state.shakeRemaining || 0) - dtSec)
+    shakeRemaining: Math.max(0, (state.shakeRemaining || 0) - dtSec),
+    lastAction: null
   };
   const newPopups = state.popups.map(p => ({ ...p, age: p.age + dtSec })).filter(p => p.age < 2);
   const newRipples = (state.ripples || [])
@@ -241,17 +259,22 @@ export function tickGame(state, dtSec) {
   const updatedRiders = state.riders.map(rider => {
     if (rider.status === 'active' && rider.path) {
       const distanceToTravel = rider.speed * dtSec;
-      let newProgress = rider.pathProgress + distanceToTravel;
+      const newProgress = rider.pathProgress + distanceToTravel;
+      const order = updatedOrders.find(o => o.id === rider.orderId);
+      const arrived = newProgress >= rider.totalPathDistance;
 
-      // Check delivery
-      if (newProgress >= rider.totalPathDistance) {
-        const order = updatedOrders.find(o => o.id === rider.orderId);
+      if (arrived) {
+        const destinationNodeId =
+          order?.customerId ||
+          rider.path.nodeIds?.[rider.path.nodeIds.length - 1] ||
+          rider.currentNodeId;
+
         if (order && order.status === 'active') {
           // Delivery complete
           const speedBonus = Math.floor(order.timeRemaining * 2);
           const comboBonus = newState.combo * 20;
           const totalReward = order.reward + speedBonus + comboBonus;
-          
+
           newState.score += totalReward;
           newState.combo++;
           newState.peakCombo = Math.max(newState.peakCombo || 0, newState.combo);
@@ -280,18 +303,31 @@ export function tickGame(state, dtSec) {
           // Update order
           const orderIndex = updatedOrders.findIndex(o => o.id === order.id);
           updatedOrders[orderIndex] = { ...order, status: 'delivered' };
-
-          // Reset rider
-          return {
-            ...rider,
-            status: 'idle',
-            currentNodeId: order.customerId,
-            orderId: null,
-            path: null,
-            pathProgress: 0,
-            totalPathDistance: 0
-          };
         }
+
+        // Always release the rider on arrival (also covers same-tick expiry race)
+        return {
+          ...rider,
+          status: 'idle',
+          currentNodeId: destinationNodeId,
+          orderId: null,
+          path: null,
+          pathProgress: 0,
+          totalPathDistance: 0
+        };
+      }
+
+      // Order expired, dropped, or otherwise resolved before arrival: release the rider
+      if (!order || order.status !== 'active') {
+        return {
+          ...rider,
+          status: 'idle',
+          currentNodeId: rider.currentNodeId || rider.baseNodeId,
+          orderId: null,
+          path: null,
+          pathProgress: 0,
+          totalPathDistance: 0
+        };
       }
 
       return { ...rider, pathProgress: newProgress };
@@ -301,10 +337,7 @@ export function tickGame(state, dtSec) {
 
   // Check kitchen queue pressure
   const updatedKitchens = state.kitchens.map(kitchen => {
-    const queuedOrders = updatedOrders.filter(
-      o => o.assignedKitchenId === kitchen.id && (o.status === 'queued' || o.status === 'active')
-    );
-    const newQueueLoad = queuedOrders.length;
+    const newQueueLoad = countCommittedKitchenQueue(updatedOrders, kitchen.id);
 
     if (newQueueLoad > kitchen.capacity && kitchen.queueLoad <= kitchen.capacity) {
       newEvents.push({
@@ -331,26 +364,50 @@ export function tickGame(state, dtSec) {
 
   // Check end conditions
   let newPhase = newState.phase;
-  if (newState.chaos >= 100 && newState.phase === 'playing') {
-    newPhase = 'gameover';
-    newEvents.push({
-      time: newState.elapsed,
-      type: 'game_over',
-      message: 'Chaos reached 100%! Game Over.'
-    });
+  if (newState.phase === 'playing') {
+    if (newState.chaos >= 100) {
+      newPhase = 'gameover';
+      newEvents.push({
+        time: newState.elapsed,
+        type: 'game_over',
+        message: 'Chaos reached 100%! Game Over.'
+      });
+    } else if (newState.trust <= 0) {
+      newPhase = 'gameover';
+      newEvents.push({
+        time: newState.elapsed,
+        type: 'game_over',
+        message: 'Trust collapsed to 0%! Game Over.'
+      });
+    }
   }
 
-  const allOrdersResolved = updatedOrders
-    .filter(o => o.spawnedAt !== null)
-    .every(o => o.status === 'delivered' || o.status === 'expired');
-  
-  if (allOrdersResolved && newState.phase === 'playing' && updatedOrders.some(o => o.spawnedAt !== null)) {
-    newPhase = 'wave_clear';
-    newEvents.push({
-      time: newState.elapsed,
-      type: 'wave_clear',
-      message: `Wave ${state.wave.name} cleared!`
-    });
+  const allOrdersResolved =
+    updatedOrders.length > 0 &&
+    updatedOrders.every(
+      o => o.spawnedAt !== null && (o.status === 'delivered' || o.status === 'expired')
+    );
+
+  // gameover takes precedence over wave_clear (newPhase, not stale newState.phase)
+  if (allOrdersResolved && newPhase === 'playing') {
+    if (newState.deliveredCount > 0 && newState.trust > 0 && newState.chaos < 100) {
+      newPhase = 'wave_clear';
+      newEvents.push({
+        time: newState.elapsed,
+        type: 'wave_clear',
+        message: `Wave ${state.wave.name} cleared!`
+      });
+    } else {
+      newPhase = 'gameover';
+      newEvents.push({
+        time: newState.elapsed,
+        type: 'game_over',
+        message:
+          newState.deliveredCount === 0
+            ? 'No orders delivered! Game Over.'
+            : 'Wave failed! Game Over.'
+      });
+    }
   }
 
   return {
@@ -371,16 +428,25 @@ export function tickGame(state, dtSec) {
 export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order || order.status !== 'pending') {
-    return { ...state, events: [...state.events, {
-      time: state.elapsed,
-      type: 'dispatch_failed',
-      orderId,
-      message: 'Order cannot be dispatched'
-    }] };
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'dispatch', reason: 'not_pending' },
+      events: [...state.events, {
+        time: state.elapsed,
+        type: 'dispatch_failed',
+        orderId,
+        message: 'Order cannot be dispatched'
+      }]
+    };
   }
 
   const kitchen = state.kitchens.find(k => k.id === kitchenId);
-  if (!kitchen) return state;
+  if (!kitchen) {
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'dispatch', reason: 'invalid_kitchen' }
+    };
+  }
 
   const impact = previewDispatch(state, orderId, kitchenId);
 
@@ -421,6 +487,7 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
       popups: newPopups,
       ripples: newRipples,
       kitchenIncidents: newKitchenIncidents,
+      lastAction: { ok: false, type: 'dispatch', reason: 'stockout' },
       events: [...state.events, {
         time: state.elapsed,
         type: 'stock_error',
@@ -439,6 +506,7 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
     if (idleRiders.length === 0) {
       return {
         ...state,
+        lastAction: { ok: false, type: 'dispatch', reason: 'no_riders' },
         events: [...state.events, {
           time: state.elapsed,
           type: 'dispatch_failed',
@@ -459,7 +527,10 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
   }
 
   if (!selectedRider || selectedRider.status !== 'idle') {
-    return state;
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'dispatch', reason: 'no_riders' }
+    };
   }
 
   // Calculate path: rider -> kitchen -> customer
@@ -469,6 +540,7 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
   if (!pathToKitchen || !pathToCustomer) {
     return {
       ...state,
+      lastAction: { ok: false, type: 'dispatch', reason: 'no_path' },
       events: [...state.events, {
         time: state.elapsed,
         type: 'dispatch_failed',
@@ -485,21 +557,6 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
     distance: pathToKitchen.distance + pathToCustomer.distance
   };
 
-  // Update kitchen stock & queue load
-  const updatedKitchens = state.kitchens.map(k => {
-    if (k.id === kitchenId) {
-      return {
-        ...k,
-        queueLoad: k.queueLoad + 1,
-        stock: {
-          ...k.stock,
-          [order.item]: k.stock[order.item] - 1
-        }
-      };
-    }
-    return k;
-  });
-
   // Update order & apply prep delay to affected orders if overloaded
   const affectedSet = new Set(impact?.affectedOrderIds || []);
   const prepDelaySec = impact?.prepDelaySec || 0;
@@ -510,7 +567,8 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
         ...o,
         status: 'active',
         assignedKitchenId: kitchenId,
-        assignedRiderId: selectedRider.id
+        assignedRiderId: selectedRider.id,
+        overloadPenaltyApplied: false
       };
       delete next.reroutedTo;
       return next;
@@ -522,6 +580,23 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
       };
     }
     return o;
+  });
+
+  // Update kitchen stock & queue load (never deduct below zero)
+  const updatedKitchens = state.kitchens.map(k => {
+    const nextQueueLoad = countCommittedKitchenQueue(updatedOrders, k.id);
+    if (k.id === kitchenId) {
+      const currentStock = k.stock[order.item] || 0;
+      return {
+        ...k,
+        queueLoad: nextQueueLoad,
+        stock: {
+          ...k.stock,
+          [order.item]: Math.max(0, currentStock - 1)
+        }
+      };
+    }
+    return { ...k, queueLoad: nextQueueLoad };
   });
 
   // Update rider
@@ -612,6 +687,7 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
     kitchenIncidents: newKitchenIncidents,
     popups: newPopups,
     selectedOrderId: null,
+    lastAction: { ok: true, type: 'dispatch' },
     events: [...state.events, {
       time: state.elapsed,
       type: 'order_dispatched',
@@ -627,7 +703,10 @@ export function dispatchOrder(state, orderId, kitchenId, riderId = null) {
 export function rerouteOrder(state, orderId, targetKitchenId) {
   const order = state.orders.find(o => o.id === orderId);
   if (!order || (order.status !== 'pending' && order.status !== 'queued')) {
-    return state;
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'reroute', reason: 'not_pending' }
+    };
   }
 
   const targetKitchen = state.kitchens.find(k => k.id === targetKitchenId);
@@ -642,6 +721,11 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
     return {
       ...state,
       kitchenIncidents: newKitchenIncidents,
+      lastAction: {
+        ok: false,
+        type: 'reroute',
+        reason: targetKitchen ? 'stockout' : 'invalid_kitchen'
+      },
       events: [...state.events, {
         time: state.elapsed,
         type: 'reroute_failed',
@@ -654,6 +738,7 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
   const impact = previewReroute(state, orderId, targetKitchenId);
   const affectedSet = new Set(impact?.affectedOrderIds || []);
   const prepDelaySec = impact?.prepDelaySec || 0;
+  const appliedOverloadPenalty = Boolean(impact && impact.overloadsKitchen && impact.chaosDelta > 0);
 
   const updatedOrders = state.orders.map(o => {
     if (o.id === orderId) {
@@ -661,6 +746,7 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
         ...o,
         preferredKitchenId: targetKitchenId,
         reroutedTo: targetKitchenId,
+        overloadPenaltyApplied: appliedOverloadPenalty,
         status: 'pending'
       };
     }
@@ -672,6 +758,11 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
     }
     return o;
   });
+
+  const updatedKitchens = state.kitchens.map(k => ({
+    ...k,
+    queueLoad: countCommittedKitchenQueue(updatedOrders, k.id)
+  }));
 
   let nextTrust = state.trust;
   let nextChaos = state.chaos;
@@ -754,6 +845,7 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
   return {
     ...state,
     orders: updatedOrders,
+    kitchens: updatedKitchens,
     trust: nextTrust,
     chaos: nextChaos,
     shakeRemaining: nextShakeRemaining,
@@ -761,6 +853,7 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
     dominoChains: newDominoChains,
     kitchenIncidents: newKitchenIncidents,
     popups: newPopups,
+    lastAction: { ok: true, type: 'reroute' },
     events: [...state.events, {
       time: state.elapsed,
       type: 'order_rerouted',
@@ -774,8 +867,24 @@ export function rerouteOrder(state, orderId, targetKitchenId) {
 // Player action: Drop order
 export function dropOrder(state, orderId) {
   const order = state.orders.find(o => o.id === orderId);
-  if (!order || order.status === 'delivered' || order.status === 'expired') {
-    return state;
+  if (!order) {
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'drop', reason: 'not_found' }
+    };
+  }
+  if (order.status === 'active') {
+    // Never drop an order that already has a rider en route
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'drop', reason: 'active_order' }
+    };
+  }
+  if (order.status === 'delivered' || order.status === 'expired') {
+    return {
+      ...state,
+      lastAction: { ok: false, type: 'drop', reason: 'not_pending' }
+    };
   }
 
   const impact = previewDrop(state, orderId);
@@ -784,9 +893,30 @@ export function dropOrder(state, orderId) {
 
   const updatedOrders = state.orders.map(o => {
     if (o.id === orderId) {
-      return { ...o, status: 'expired' };
+      const next = { ...o, status: 'expired', overloadPenaltyApplied: false };
+      delete next.reroutedTo;
+      return next;
     }
     return o;
+  });
+
+  const updatedKitchens = state.kitchens.map(k => ({
+    ...k,
+    queueLoad: countCommittedKitchenQueue(updatedOrders, k.id)
+  }));
+
+  // Defensive rider release (active orders are rejected above, so this is a no-op normally)
+  const updatedRiders = state.riders.map(r => {
+    if (r.orderId !== orderId) return r;
+    return {
+      ...r,
+      status: 'idle',
+      currentNodeId: r.currentNodeId || r.baseNodeId,
+      orderId: null,
+      path: null,
+      pathProgress: 0,
+      totalPathDistance: 0
+    };
   });
 
   const customerNode = state.city.nodes.find(n => n.id === order.customerId);
@@ -806,11 +936,15 @@ export function dropOrder(state, orderId) {
   return {
     ...state,
     orders: updatedOrders,
+    riders: updatedRiders,
+    kitchens: updatedKitchens,
     trust: Math.max(0, state.trust - trustLoss),
     chaos: Math.min(100, state.chaos + chaosGain),
     combo: 0,
     failedCount: state.failedCount + 1,
+    controlledDrops: (state.controlledDrops || 0) + 1,
     selectedOrderId: null,
+    lastAction: { ok: true, type: 'drop' },
     ripples: newRipples,
     popups: [...state.popups, {
       id: `drop-${orderId}-${Date.now()}`,
@@ -835,7 +969,9 @@ export function dropOrder(state, orderId) {
 export function loadBestScore() {
   try {
     const saved = localStorage.getItem('order404_best_score');
-    return saved ? parseInt(saved, 10) : 0;
+    if (!saved) return 0;
+    const parsed = Number.parseInt(saved, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   } catch {
     return 0;
   }

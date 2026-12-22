@@ -5,6 +5,15 @@ import { previewDispatch, previewReroute, previewDrop } from '../engine/ripplePr
 export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHoverOrder, onPreviewAction }) {
   const [rerouteOrderId, setRerouteOrderId] = useState(null);
 
+  // Gate the reroute drawer during render: auto-clears once the order is no longer pending/queued
+  const rerouteTarget = rerouteOrderId
+    ? state.orders.find(o => o.id === rerouteOrderId)
+    : null;
+  const activeRerouteOrderId =
+    rerouteTarget && (rerouteTarget.status === 'pending' || rerouteTarget.status === 'queued')
+      ? rerouteOrderId
+      : null;
+
   // Get active orders (pending, queued, or active) sorted by urgency
   const activeOrders = state.orders
     .filter(o => o.spawnedAt !== null && (o.status === 'pending' || o.status === 'queued' || o.status === 'active'))
@@ -43,6 +52,7 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
 
   const handleDispatch = (order) => {
     onPreviewAction?.(null);
+    if (rerouteOrderId === order.id) setRerouteOrderId(null);
     onDispatch(order.id, order.preferredKitchenId);
   };
 
@@ -83,8 +93,16 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
               const isUrgent = timeRatio < 0.3;
               const alternates = getAlternateKitchens(order);
               const otherKitchens = getOtherKitchens(order);
-              const showingReroute = rerouteOrderId === order.id;
+              const assignedRider = order.assignedRiderId
+                ? state.riders.find(r => r.id === order.assignedRiderId)
+                : null;
+              const showingReroute = activeRerouteOrderId === order.id;
               const isFirstPending = order.id === firstPendingOrder?.id;
+              const preferredPreview =
+                order.status === 'pending'
+                  ? previewDispatch(state, order.id, order.preferredKitchenId)
+                  : null;
+              const wouldOverload = Boolean(preferredPreview?.overloadsKitchen);
 
               return (
                 <div
@@ -122,15 +140,32 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                   <div className="flex items-center gap-2 mb-2 text-xs">
                     <span className="text-slate-400">From:</span>
                     <span className="text-white font-semibold truncate">{preferredKitchen?.name}</span>
-                    {stock === 0 ? (
+                    {order.status === 'active' ? (
+                      <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full font-bold shrink-0">
+                        PICKED UP{assignedRider ? ` • ${assignedRider.name}` : ''}
+                      </span>
+                    ) : order.status === 'pending' && stock <= 0 ? (
                       <span className="bg-red-600 text-white px-2 py-0.5 rounded-full font-bold flex items-center gap-1 shrink-0">
                         <AlertCircle size={10} />
                         OUT
                       </span>
                     ) : (
-                      <span className="text-slate-400 shrink-0">({stock} left)</span>
+                      <span className="text-slate-400 shrink-0">({Math.max(0, stock)} left)</span>
                     )}
                   </div>
+
+                  {/* Visible overload warning chip for pending cards (touch/mobile friendly) */}
+                  {order.status === 'pending' && wouldOverload && (
+                    <div className="mb-2">
+                      <span className="inline-flex items-center gap-1 bg-red-600/20 border border-red-500/70 text-red-300 px-2 py-0.5 rounded-full text-[10px] font-black">
+                        <AlertCircle size={10} />
+                        OVERLOAD {preferredPreview.queueAfter}/{preferredPreview.capacity}
+                        {preferredPreview.chaosDelta > 0
+                          ? ` +${preferredPreview.chaosDelta}% CHAOS`
+                          : ' RISK'}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Countdown bar */}
                   <div className="mb-3">
@@ -190,8 +225,8 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                               type="button"
                               disabled={isOut}
                               onClick={() => handleReroute(order, kitchen.id)}
-                              onMouseEnter={() => onPreviewAction?.(rPreview)}
-                              onMouseLeave={() => onPreviewAction?.(null)}
+                              onPointerEnter={() => onPreviewAction?.(rPreview)}
+                              onPointerLeave={() => onPreviewAction?.(null)}
                               onFocus={() => onPreviewAction?.(rPreview)}
                               onBlur={() => onPreviewAction?.(null)}
                               className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors border ${
@@ -221,18 +256,20 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
                     <div className="flex gap-2">
                       <button
                         onClick={() => handleDispatch(order)}
-                        onMouseEnter={() => onPreviewAction?.(previewDispatch(state, order.id, order.preferredKitchenId))}
-                        onMouseLeave={() => onPreviewAction?.(null)}
-                        disabled={stock === 0}
+                        onPointerEnter={() => onPreviewAction?.(preferredPreview)}
+                        onPointerLeave={() => onPreviewAction?.(null)}
+                        onFocus={() => onPreviewAction?.(preferredPreview)}
+                        onBlur={() => onPreviewAction?.(null)}
+                        disabled={stock <= 0}
                         className={`flex-1 min-h-[40px] py-2 rounded-lg font-bold text-xs transition-all ${
-                          stock === 0
+                          stock <= 0
                             ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
                             : isFirstPending
                             ? 'bg-green-600 hover:bg-green-700 text-white animate-pulse'
                             : 'bg-green-600 hover:bg-green-700 text-white'
                         }`}
                       >
-                        {stock === 0 ? '⚠ NO STOCK' : '🏍 Dispatch'}
+                        {stock <= 0 ? '⚠ NO STOCK' : '🏍 Dispatch'}
                       </button>
                       
                       <button
@@ -254,8 +291,10 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
 
                       <button
                         onClick={() => handleDrop(order.id)}
-                        onMouseEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
-                        onMouseLeave={() => onPreviewAction?.(null)}
+                        onPointerEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onPointerLeave={() => onPreviewAction?.(null)}
+                        onFocus={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onBlur={() => onPreviewAction?.(null)}
                         className="px-3 min-h-[40px] py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
                         title="Drop order (small penalty)"
                       >
@@ -280,8 +319,10 @@ export default function OrderRail({ state, onDispatch, onReroute, onDrop, onHove
 
                       <button
                         onClick={() => handleDrop(order.id)}
-                        onMouseEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
-                        onMouseLeave={() => onPreviewAction?.(null)}
+                        onPointerEnter={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onPointerLeave={() => onPreviewAction?.(null)}
+                        onFocus={() => onPreviewAction?.(previewDrop(state, order.id))}
+                        onBlur={() => onPreviewAction?.(null)}
                         className="px-3 min-h-[40px] py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold text-xs transition-colors border border-red-500"
                         title="Drop order (small penalty)"
                       >

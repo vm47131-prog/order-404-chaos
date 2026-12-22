@@ -16,7 +16,11 @@ export const OrderSchema = z.object({
 });
 
 export const WaveSchema = z.object({
-  id: z.string().trim().min(1, 'Wave id must be non-empty'),
+  id: z
+    .string()
+    .trim()
+    .min(1, 'Wave id must be non-empty')
+    .regex(/^wave-[a-z0-9-]+$/i, 'Wave id must match wave-<slug> (letters, numbers, hyphens)'),
   name: z.string().trim().min(1, 'Wave name must be non-empty'),
   durationSec: z
     .number()
@@ -26,7 +30,10 @@ export const WaveSchema = z.object({
   rain: z.boolean(),
   blockedEdgeId: z.string().trim().min(1).nullable(),
   kitchenStockOverrides: z
-    .record(z.string(), z.record(z.string(), z.number().finite().min(0)))
+    .record(
+      z.string(),
+      z.record(z.string(), z.number().finite().int().min(0, 'Stock override must be >= 0'))
+    )
     .optional()
     .default({}),
   orders: z.array(OrderSchema)
@@ -132,7 +139,7 @@ export function validateWaveScenario(rawWave, cityData) {
     }
   });
 
-  for (const kitchenId of Object.keys(wave.kitchenStockOverrides || {})) {
+  for (const [kitchenId, overrides] of Object.entries(wave.kitchenStockOverrides || {})) {
     if (!kitchenMap.has(kitchenId)) {
       refErrors++;
       errors.push({
@@ -140,6 +147,24 @@ export function validateWaveScenario(rawWave, cityData) {
         path: `kitchenStockOverrides.${kitchenId}`,
         message: `Stock override references unknown kitchen "${kitchenId}"`
       });
+    }
+    for (const [item, qty] of Object.entries(overrides || {})) {
+      if (!VALID_ITEMS.includes(item)) {
+        refErrors++;
+        errors.push({
+          code: 'INVALID_OVERRIDE_ITEM',
+          path: `kitchenStockOverrides.${kitchenId}.${item}`,
+          message: `Stock override references unknown item "${item}" on kitchen "${kitchenId}"`
+        });
+      }
+      if (!Number.isInteger(qty) || qty < 0) {
+        refErrors++;
+        errors.push({
+          code: 'INVALID_OVERRIDE_QUANTITY',
+          path: `kitchenStockOverrides.${kitchenId}.${item}`,
+          message: `Stock override for "${item}" on kitchen "${kitchenId}" must be a non-negative integer`
+        });
+      }
     }
   }
 
@@ -222,17 +247,24 @@ export function validateWaveScenario(rawWave, cityData) {
     }
   });
 
-  // Riders can reach at least one kitchen
+  // Riders must not be isolated: able to reach at least one customer or another kitchen
+  const customerIds = [...customerMap.keys()];
+  const kitchenIds = [...kitchenMap.keys()];
   for (const rider of cityData.riders || []) {
-    const canReachKitchen = [...kitchenMap.keys()].some(kId =>
-      Boolean(findPath(cityData, rider.baseNodeId, kId, activeBlockedEdge))
+    const canReachCustomer = customerIds.some(cId =>
+      Boolean(findPath(cityData, rider.baseNodeId, cId, activeBlockedEdge))
     );
-    if (!canReachKitchen) {
+    const canReachOtherKitchen = kitchenIds.some(
+      kId =>
+        kId !== rider.baseNodeId &&
+        Boolean(findPath(cityData, rider.baseNodeId, kId, activeBlockedEdge))
+    );
+    if (!canReachCustomer && !canReachOtherKitchen) {
       reachabilityErrors++;
       errors.push({
         code: 'RIDER_ISOLATED',
         path: `riders.${rider.id}`,
-        message: `Rider ${rider.name} cannot reach any kitchen`
+        message: `Rider ${rider.name} cannot reach any customer or any other kitchen`
       });
     }
   }
@@ -247,12 +279,17 @@ export function validateWaveScenario(rawWave, cityData) {
         : `${reachabilityErrors} unreachable route(s)`
   });
 
-  // 6. Timing feasibility
+  // 6. Timing & rider feasibility
   let timingErrors = 0;
-  const slowestRiderSpeed = Math.min(
-    ...(cityData.riders || []).map(r => r.speed || 140),
-    140
-  );
+  const riders = cityData.riders || [];
+  const riderCount = Math.max(1, riders.length);
+  const riderSpeeds = riders
+    .map(r => r.speed)
+    .filter(s => typeof s === 'number' && Number.isFinite(s) && s > 0);
+  const slowestRiderSpeed = riderSpeeds.length > 0 ? Math.min(...riderSpeeds) : 1;
+
+  let totalTravelWorkSec = 0;
+  const spawnClusters = new Map();
 
   wave.orders.forEach((order, idx) => {
     if (order.spawnAtSec < 0 || order.spawnAtSec >= wave.durationSec) {
@@ -273,7 +310,7 @@ export function validateWaveScenario(rawWave, cityData) {
       );
       if (path) {
         const minTravelSec = path.distance / slowestRiderSpeed;
-        const minRealisticDeadline = Math.min(Math.ceil(minTravelSec) + 6, 18);
+        const minRealisticDeadline = Math.ceil(minTravelSec) + 6;
         if (order.deadlineSec <= minRealisticDeadline) {
           timingErrors++;
           errors.push({
@@ -282,9 +319,47 @@ export function validateWaveScenario(rawWave, cityData) {
             message: `Order ${order.id} deadline (${order.deadlineSec}s) is too short (min > ${minRealisticDeadline}s)`
           });
         }
+
+        // Estimated rider time per order including returning for the next pickup
+        const serviceSec = (path.distance * 2) / slowestRiderSpeed;
+        totalTravelWorkSec += serviceSec;
+
+        const clusterKey = order.spawnAtSec;
+        if (!spawnClusters.has(clusterKey)) spawnClusters.set(clusterKey, []);
+        spawnClusters.get(clusterKey).push({ order, idx, serviceSec });
       }
     }
   });
+
+  // Cumulative rider workload must fit inside the wave duration
+  if (totalTravelWorkSec > riderCount * wave.durationSec) {
+    timingErrors++;
+    errors.push({
+      code: 'INSUFFICIENT_RIDER_CAPACITY',
+      path: 'orders',
+      message: `Cumulative rider workload (${totalTravelWorkSec.toFixed(1)}s) exceeds ${riderCount} rider(s) × ${wave.durationSec}s`
+    });
+  }
+
+  // Simultaneous bursts: orders spawned together must fit rider capacity by each deadline
+  for (const cluster of spawnClusters.values()) {
+    const sorted = [...cluster].sort((a, b) => a.order.deadlineSec - b.order.deadlineSec);
+    let cumulativeWorkSec = 0;
+    let burstFlagged = false;
+    for (const entry of sorted) {
+      cumulativeWorkSec += entry.serviceSec;
+      const capacityByDeadline = riderCount * entry.order.deadlineSec;
+      if (!burstFlagged && cumulativeWorkSec > capacityByDeadline) {
+        burstFlagged = true;
+        timingErrors++;
+        errors.push({
+          code: 'RIDER_CONTENTION',
+          path: `orders.${entry.idx}`,
+          message: `Order ${entry.order.id} burst is not deliverable: ${cumulativeWorkSec.toFixed(1)}s of rider work due within ${entry.order.deadlineSec}s exceeds ${riderCount} rider(s) capacity (${capacityByDeadline.toFixed(1)}s)`
+        });
+      }
+    }
+  }
 
   checks.push({
     id: 'timing',

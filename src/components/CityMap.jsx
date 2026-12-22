@@ -3,6 +3,13 @@ import { findPath } from '../engine/gameEngine';
 import { previewDispatch } from '../engine/ripplePreview';
 import { RippleSvgLayer, RippleBanner } from './RipplePreview';
 
+const RAIN_DROPS = Array.from({ length: 30 }, (_, i) => {
+  const x = (i * 97 + 43) % 900;
+  const y = (i * 61 + 29) % 540;
+  const delay = ((i * 37) % 20) / 10;
+  return { id: i, x1: x, y1: y, x2: x + 10, y2: y + 20, delay };
+});
+
 export default function CityMap({
   state,
   onOrderSelect,
@@ -13,32 +20,46 @@ export default function CityMap({
 }) {
   const svgRef = useRef(null);
 
-  // Calculate rider position along path
+  // Calculate rider position along path using normalized progress across true Euclidean length
   const getRiderPosition = (rider) => {
     if (!rider.path || rider.path.points.length === 0) {
       const node = state.city.nodes.find(n => n.id === rider.currentNodeId);
-      return node ? { x: node.x, y: node.y } : { x: 0, y: 0 };
+      return node ? { x: node.x, y: node.y, angleDeg: 0 } : { x: 0, y: 0, angleDeg: 0 };
     }
 
-    let remaining = rider.pathProgress;
-    for (let i = 0; i < rider.path.points.length - 1; i++) {
-      const p1 = rider.path.points[i];
-      const p2 = rider.path.points[i + 1];
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const segmentDist = Math.sqrt(dx * dx + dy * dy);
+    const pts = rider.path.points;
+    if (pts.length === 1) {
+      return { x: pts[0].x, y: pts[0].y, angleDeg: 0 };
+    }
 
-      if (remaining <= segmentDist) {
-        const t = remaining / segmentDist;
+    const segments = [];
+    let totalEuclidean = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1].x - pts[i].x;
+      const dy = pts[i + 1].y - pts[i].y;
+      const dist = Math.hypot(dx, dy);
+      segments.push({ p1: pts[i], dx, dy, dist });
+      totalEuclidean += dist;
+    }
+
+    const t = Math.max(0, Math.min(1, rider.pathProgress / Math.max(1, rider.totalPathDistance)));
+    let remaining = t * totalEuclidean;
+
+    for (const seg of segments) {
+      if (remaining <= seg.dist || seg === segments[segments.length - 1]) {
+        const segT = seg.dist > 0 ? Math.max(0, Math.min(1, remaining / seg.dist)) : 0;
+        const angleDeg = (Math.atan2(seg.dy, seg.dx) * 180) / Math.PI;
         return {
-          x: p1.x + dx * t,
-          y: p1.y + dy * t
+          x: seg.p1.x + seg.dx * segT,
+          y: seg.p1.y + seg.dy * segT,
+          angleDeg
         };
       }
-      remaining -= segmentDist;
+      remaining -= seg.dist;
     }
 
-    return rider.path.points[rider.path.points.length - 1];
+    const last = pts[pts.length - 1];
+    return { x: last.x, y: last.y, angleDeg: 0 };
   };
 
   // Get order countdown color
@@ -97,18 +118,18 @@ export default function CityMap({
         {/* Rain effect */}
         {state.wave.rain && (
           <>
-            {[...Array(30)].map((_, i) => (
+            {RAIN_DROPS.map(drop => (
               <line
-                key={i}
-                x1={Math.random() * 900}
-                y1={Math.random() * 540}
-                x2={Math.random() * 900 + 10}
-                y2={Math.random() * 540 + 20}
+                key={drop.id}
+                x1={drop.x1}
+                y1={drop.y1}
+                x2={drop.x2}
+                y2={drop.y2}
                 stroke="#60a5fa"
                 strokeWidth="1"
                 opacity="0.5"
                 className="rain-streak"
-                style={{ animationDelay: `${Math.random() * 2}s` }}
+                style={{ animationDelay: `${drop.delay}s` }}
               />
             ))}
           </>
@@ -196,7 +217,7 @@ export default function CityMap({
 
         {/* Kitchen nodes */}
         {state.kitchens.map(kitchen => {
-          const stockIssues = Object.entries(kitchen.stock).filter(([, qty]) => qty === 0);
+          const stockIssues = Object.entries(kitchen.stock).filter(([, qty]) => qty <= 0);
           const isOverloaded = kitchen.queueLoad > kitchen.capacity;
 
           return (
@@ -207,12 +228,12 @@ export default function CityMap({
                 onPreviewAction?.(null);
                 onKitchenSelect?.(kitchen.id);
               }}
-              onMouseEnter={() => {
+              onPointerEnter={() => {
                 if (state.selectedOrderId && onPreviewAction) {
                   onPreviewAction(previewDispatch(state, state.selectedOrderId, kitchen.id));
                 }
               }}
-              onMouseLeave={() => {
+              onPointerLeave={() => {
                 if (state.selectedOrderId && onPreviewAction) {
                   onPreviewAction(null);
                 }
@@ -400,79 +421,153 @@ export default function CityMap({
         })}
 
         {/* Riders */}
-        {state.riders.map(rider => {
-          const pos = getRiderPosition(rider);
-          
-          return (
-            <g key={rider.id}>
-              {/* Rider trail glow */}
-              {rider.status === 'active' && (
-                <circle
-                  cx={pos.x}
-                  cy={pos.y}
-                  r="16"
-                  fill={rider.color}
-                  opacity="0.25"
-                  className="rider-glow"
-                />
-              )}
+        {(() => {
+          const idleNodeCounts = new Map();
+          return state.riders.map(rider => {
+            const basePos = getRiderPosition(rider);
+            const isIdle = rider.status === 'idle';
+            let x = basePos.x;
+            let y = basePos.y;
 
-              {/* Rider icon */}
-              <circle
-                cx={pos.x}
-                cy={pos.y}
-                r="11"
-                fill={rider.color}
-                stroke="#fff"
-                strokeWidth="2.5"
-              />
-              <text
-                x={pos.x}
-                y={pos.y + 5}
-                fill="#fff"
-                fontSize="12"
-                fontWeight="bold"
-                textAnchor="middle"
-              >
-                🏍
-              </text>
+            if (isIdle) {
+              const count = idleNodeCounts.get(rider.currentNodeId) || 0;
+              idleNodeCounts.set(rider.currentNodeId, count + 1);
+              const isKitchen = state.kitchens.some(k => k.id === rider.currentNodeId);
+              if (isKitchen) {
+                // Flank left of kitchen box (x - 48) and stagger vertically if multiple share a kitchen
+                x = basePos.x - 48;
+                y = basePos.y + 8 + count * 30;
+              } else {
+                // Offset cleanly beside customer pin
+                x = basePos.x + 32;
+                y = basePos.y + count * 28;
+              }
+            }
 
-              {/* Rider name with background */}
-              <rect
-                x={pos.x - rider.name.length * 2.5}
-                y={pos.y - 28}
-                width={rider.name.length * 5}
-                height="14"
-                fill="#0f172a"
-                opacity="0.85"
-                rx="7"
-              />
-              <text
-                x={pos.x}
-                y={pos.y - 18}
-                fill={rider.color}
-                fontSize="11"
-                fontWeight="bold"
-                textAnchor="middle"
-              >
-                {rider.name}
-              </text>
+            const etaSec = !isIdle
+              ? Math.max(1, Math.ceil((rider.totalPathDistance - rider.pathProgress) / Math.max(1, rider.speed)))
+              : 0;
+            const nameWidth = Math.max(34, rider.name.length * 6.5 + 10);
 
-              {/* Idle badge */}
-              {rider.status === 'idle' && (
+            return (
+              <g key={rider.id}>
+                {/* Moving rider speed trail & halo */}
+                {!isIdle && (
+                  <g transform={`translate(${x}, ${y}) rotate(${basePos.angleDeg})`}>
+                    <ellipse
+                      cx="-13"
+                      cy="0"
+                      rx="14"
+                      ry="6"
+                      fill={rider.color}
+                      opacity="0.28"
+                      className="rider-glow"
+                    />
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="16"
+                      fill={rider.color}
+                      opacity="0.2"
+                      className="rider-glow"
+                    />
+                  </g>
+                )}
+
+                {/* Rider marker: rotated chevron/scooter when moving, circular badge when idle */}
+                {!isIdle ? (
+                  <g transform={`translate(${x}, ${y}) rotate(${basePos.angleDeg})`}>
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="11"
+                      fill={rider.color}
+                      stroke="#ffffff"
+                      strokeWidth="2.5"
+                    />
+                    <polygon
+                      points="9,0 -4,-5 -1,0 -4,5"
+                      fill="#0f172a"
+                      stroke="#ffffff"
+                      strokeWidth="1"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                ) : (
+                  <g>
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r="10"
+                      fill={rider.color}
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                      opacity="0.92"
+                    />
+                    <text
+                      x={x}
+                      y={y + 4}
+                      fill="#0f172a"
+                      fontSize="11"
+                      fontWeight="bold"
+                      textAnchor="middle"
+                    >
+                      🛵
+                    </text>
+                  </g>
+                )}
+
+                {/* Rider name pill */}
                 <rect
-                  x={pos.x + 14}
-                  y={pos.y - 6}
-                  width="32"
-                  height="12"
-                  fill="#475569"
-                  rx="6"
+                  x={x - nameWidth / 2}
+                  y={y - 27}
+                  width={nameWidth}
+                  height="14"
+                  fill="#0f172a"
                   opacity="0.9"
+                  rx="7"
                 />
-              )}
-            </g>
-          );
-        })}
+                <text
+                  x={x}
+                  y={y - 17}
+                  fill={rider.color}
+                  fontSize="10.5"
+                  fontWeight="bold"
+                  textAnchor="middle"
+                >
+                  {rider.name}
+                </text>
+
+                {/* Live ETA pill for moving riders */}
+                {!isIdle && (
+                  <g>
+                    <rect
+                      x={x + 13}
+                      y={y - 8}
+                      width="24"
+                      height="15"
+                      fill="#0f172a"
+                      stroke={rider.color}
+                      strokeWidth="1"
+                      rx="7"
+                      opacity="0.92"
+                    />
+                    <text
+                      x={x + 25}
+                      y={y + 3}
+                      fill="#f8fafc"
+                      fontSize="9.5"
+                      fontWeight="bold"
+                      textAnchor="middle"
+                    >
+                      {etaSec}s
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          });
+        })()}
 
         {/* Floating popups */}
         {state.popups.map(popup => (

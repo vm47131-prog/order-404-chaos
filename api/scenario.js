@@ -3,11 +3,24 @@ import { validateWaveScenario } from '../src/engine/validator.js';
 
 const ALLOWED_THEMES = new Set(['rush', 'stockout', 'storm']);
 
-function stripCodeFences(text) {
-  return text
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+function extractJsonText(text) {
+  if (typeof text !== 'string') return '';
+  let cleaned = text.trim();
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced && fenced[1]) {
+    cleaned = fenced[1].trim();
+  } else {
+    cleaned = cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+  }
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return cleaned.slice(firstBrace, lastBrace + 1);
+  }
+  return cleaned;
 }
 
 function buildPrompt(cityData, theme) {
@@ -57,22 +70,34 @@ Strict Rules:
 6. Stock solvability: After applying "kitchenStockOverrides" onto base kitchen stocks, total city-wide stock for EVERY item MUST be >= the number of orders requesting that item. Also every order's preferredKitchenId or at least one reachable kitchen must stock its item.`;
 }
 
+function getProviderLabel(provider) {
+  return provider === 'groq' ? 'Groq' : 'Gemini';
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed. Use POST.' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL;
+  const groqKey = process.env.GROQ_API_KEY;
+  const groqModel = process.env.GROQ_MODEL;
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const geminiModel = process.env.GEMINI_MODEL;
+  const hasGroq = Boolean(groqKey && groqModel);
+  const hasGemini = Boolean(geminiKey && geminiModel);
 
-  if (!apiKey || !model) {
+  if (!hasGroq && !hasGemini) {
     return res.status(503).json({
       ok: false,
       source: 'config-missing',
       fallback: true,
-      error: 'GEMINI_API_KEY or GEMINI_MODEL not configured on server. Using verified fallback scenarios.'
+      error:
+        'Set GROQ_API_KEY and GROQ_MODEL (or Gemini fallback vars) on server. Using verified fallback scenarios.'
     });
   }
+
+  const provider = hasGroq ? 'groq' : 'gemini';
+  const providerLabel = getProviderLabel(provider);
 
   let cityData;
   try {
@@ -90,64 +115,120 @@ export default async function handler(req, res) {
     });
   }
 
-  const requestedTheme = typeof req.body?.theme === 'string' ? req.body.theme.toLowerCase() : 'stockout';
+  let parsedBody = { theme: 'stockout' };
+  if (req.body && typeof req.body === 'object') {
+    parsedBody = req.body;
+  } else if (typeof req.body === 'string' && req.body.trim()) {
+    try {
+      const json = JSON.parse(req.body);
+      if (json && typeof json === 'object') {
+        parsedBody = json;
+      }
+    } catch {
+      parsedBody = { theme: 'stockout' };
+    }
+  }
+
+  const requestedTheme =
+    typeof parsedBody?.theme === 'string' ? parsedBody.theme.toLowerCase() : 'stockout';
   const theme = ALLOWED_THEMES.has(requestedTheme) ? requestedTheme : 'stockout';
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent`;
+    const prompt = buildPrompt(cityData, theme);
+    let response;
+    let rawText;
 
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildPrompt(cityData, theme) }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
+    if (provider === 'groq') {
+      const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+          model: groqModel,
+          messages: [
+            { role: 'system', content: 'Return ONLY valid raw JSON. No markdown fences, no commentary.' },
+            { role: 'user', content: prompt }
+          ],
+          response_format: { type: 'json_object' },
           temperature: 0.7
-        }
-      }),
-      signal: controller.signal
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!geminiRes.ok) {
-      return res.status(502).json({
-        ok: false,
-        source: 'gemini-error',
-        fallback: true,
-        error: `Gemini API returned HTTP ${geminiRes.status}. Using verified fallback.`
+        }),
+        signal: controller.signal
       });
+
+      if (!response.ok) {
+        return res.status(502).json({
+          ok: false,
+          source: 'groq-error',
+          fallback: true,
+          error: `Groq API returned HTTP ${response.status}. Using verified fallback.`
+        });
+      }
+
+      const data = await response.json();
+      rawText = data?.choices?.[0]?.message?.content;
+    } else {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        geminiModel
+      )}:generateContent`;
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': geminiKey
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.7
+          }
+        }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        return res.status(502).json({
+          ok: false,
+          source: 'gemini-error',
+          fallback: true,
+          error: `Gemini API returned HTTP ${response.status}. Using verified fallback.`
+        });
+      }
+
+      const data = await response.json();
+      const parts = data?.candidates?.[0]?.content?.parts;
+      rawText = Array.isArray(parts)
+        ? parts
+            .filter(part => part && !part.thought && typeof part.text === 'string')
+            .map(part => part.text)
+            .join('')
+        : null;
     }
 
-    const data = await geminiRes.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText || typeof rawText !== 'string') {
       return res.status(502).json({
         ok: false,
-        source: 'gemini-error',
+        source: `${provider}-error`,
         fallback: true,
-        error: 'Gemini returned an empty response. Using verified fallback.'
+        error: `${providerLabel} returned an empty response. Using verified fallback.`
       });
     }
 
     let candidateWave;
     try {
-      candidateWave = JSON.parse(stripCodeFences(rawText));
+      candidateWave = JSON.parse(extractJsonText(rawText));
     } catch {
       return res.status(502).json({
         ok: false,
-        source: 'gemini-error',
+        source: `${provider}-error`,
         fallback: true,
-        error: 'Gemini output was not valid JSON. Using verified fallback.'
+        error: `${providerLabel} output was not valid JSON. Using verified fallback.`
       });
     }
 
@@ -155,7 +236,7 @@ export default async function handler(req, res) {
     if (result.ok) {
       return res.status(200).json({
         ok: true,
-        source: 'gemini',
+        source: provider,
         wave: result.wave,
         checks: result.checks,
         errors: []
@@ -164,7 +245,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: false,
-      source: 'gemini-rejected',
+      source: `${provider}-rejected`,
       fallback: true,
       wave: null,
       checks: result.checks,
@@ -172,15 +253,16 @@ export default async function handler(req, res) {
       error: 'Generated scenario failed deterministic validation.'
     });
   } catch (err) {
-    clearTimeout(timeoutId);
     const isTimeout = err?.name === 'AbortError';
     return res.status(502).json({
       ok: false,
-      source: 'gemini-error',
+      source: `${provider}-error`,
       fallback: true,
       error: isTimeout
-        ? 'Gemini request timed out after 12s. Using verified fallback.'
-        : 'Failed to reach Gemini API. Using verified fallback.'
+        ? `${providerLabel} request timed out after 12s. Using verified fallback.`
+        : `Failed to reach ${providerLabel} API. Using verified fallback.`
     });
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

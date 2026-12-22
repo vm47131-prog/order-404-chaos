@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/scenario.js": {
+      "includeFiles": "src/data/verifiedScenarios.json"
+    }
+  }
+}

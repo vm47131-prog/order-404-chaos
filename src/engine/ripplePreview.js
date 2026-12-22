@@ -78,6 +78,17 @@ function getKitchenActiveOrders(state, kitchenId, excludeOrderId = null) {
   );
 }
 
+// Orders committed to a kitchen's queue: active/queued assigned orders plus
+// pending orders already rerouted to that kitchen (mirrors engine queueLoad).
+function getCommittedKitchenOrders(state, kitchenId, excludeOrderId = null) {
+  return state.orders.filter(
+    o =>
+      o.id !== excludeOrderId &&
+      (((o.status === 'queued' || o.status === 'active') && o.assignedKitchenId === kitchenId) ||
+        (o.status === 'pending' && o.reroutedTo === kitchenId))
+  );
+}
+
 function buildOverloadImpact(kitchen, queueAfter, affectedOrders) {
   const affectedOrderIds = affectedOrders.map(o => o.id);
   const affectedCustomerIds = [...new Set(affectedOrders.map(o => o.customerId))];
@@ -114,7 +125,8 @@ export function previewDispatch(state, orderId, kitchenId) {
 
   const stockLeft = kitchen.stock[order.item] || 0;
   const affectedOrders = getKitchenActiveOrders(state, kitchenId, orderId);
-  const queueBefore = affectedOrders.length;
+  const committedOrders = getCommittedKitchenOrders(state, kitchenId, orderId);
+  const queueBefore = committedOrders.length;
   const capacity = kitchen.capacity;
 
   if (stockLeft <= 0) {
@@ -129,8 +141,8 @@ export function previewDispatch(state, orderId, kitchenId) {
       capacity,
       stockLeft: 0,
       overloadsKitchen: false,
-      affectedOrderIds: [],
-      affectedCustomerIds: [],
+      affectedOrderIds: [orderId],
+      affectedCustomerIds: [order.customerId],
       prepDelaySec: 0,
       trustDelta: 0,
       chaosDelta: 0,
@@ -195,7 +207,8 @@ export function previewDispatch(state, orderId, kitchenId) {
 
   const queueAfter = queueBefore + 1;
   const overloadsKitchen = queueAfter > capacity;
-  const alreadyPenalized = order.reroutedTo === kitchenId;
+  const alreadyPenalized =
+    Boolean(order.overloadPenaltyApplied) && order.preferredKitchenId === kitchenId;
 
   if (overloadsKitchen && !alreadyPenalized) {
     const impact = buildOverloadImpact(kitchen, queueAfter, affectedOrders);
@@ -296,7 +309,8 @@ export function previewReroute(state, orderId, targetKitchenId) {
   const fromKitchenId = order.preferredKitchenId;
   const stockLeft = targetKitchen.stock[order.item] || 0;
   const affectedOrders = getKitchenActiveOrders(state, targetKitchenId, orderId);
-  const queueBefore = affectedOrders.length;
+  const committedOrders = getCommittedKitchenOrders(state, targetKitchenId, orderId);
+  const queueBefore = committedOrders.length;
   const capacity = targetKitchen.capacity;
 
   if (stockLeft <= 0) {
@@ -311,8 +325,8 @@ export function previewReroute(state, orderId, targetKitchenId) {
       capacity,
       stockLeft: 0,
       overloadsKitchen: false,
-      affectedOrderIds: [],
-      affectedCustomerIds: [],
+      affectedOrderIds: [orderId],
+      affectedCustomerIds: [order.customerId],
       prepDelaySec: 0,
       trustDelta: 0,
       chaosDelta: 0,

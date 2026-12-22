@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Sparkles,
@@ -20,6 +20,7 @@ const THEMES = [
 
 export default function ScenarioLabModal({
   cityData,
+  waves = [],
   onClose,
   onAcceptAiWave,
   onPlayWave
@@ -29,16 +30,45 @@ export default function ScenarioLabModal({
   const [aiResult, setAiResult] = useState(null);
   const [brokenResult, setBrokenResult] = useState(null);
   const [auditResult, setAuditResult] = useState(null);
+  const abortRef = useRef(null);
+  const mountedRef = useRef(true);
+
+  const fallbackWaveId =
+    waves?.find(w => w.id === 'wave-2')?.id ?? waves?.[0]?.id ?? 'wave-1';
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = e => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   const handleGenerateAi = async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoadingAi(true);
     setAiResult(null);
     try {
       const res = await fetch('/api/scenario', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ theme })
+        body: JSON.stringify({ theme }),
+        signal: controller.signal
       });
+
+      if (!mountedRef.current || controller.signal.aborted) return;
 
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
@@ -51,10 +81,12 @@ export default function ScenarioLabModal({
       }
 
       const data = await res.json();
+      if (!mountedRef.current || controller.signal.aborted) return;
       if (data.ok && data.wave) {
         const addedWave = onAcceptAiWave?.(data.wave) || data.wave;
         setAiResult({
           status: 'accepted',
+          provider: data.source === 'gemini' ? 'gemini' : data.source === 'groq' ? 'groq' : 'ai',
           wave: addedWave,
           checks: data.checks || [],
           message: `${addedWave.name} (${addedWave.orders.length} orders) passed all checks.`
@@ -66,14 +98,16 @@ export default function ScenarioLabModal({
           errors: data.errors || []
         });
       }
-    } catch {
+    } catch (err) {
+      if (err?.name === 'AbortError' || !mountedRef.current) return;
       setAiResult({
         status: 'fallback',
         message: 'Could not reach /api/scenario. Verified fallback scenarios active.',
         errors: []
       });
     } finally {
-      setLoadingAi(false);
+      if (abortRef.current === controller) abortRef.current = null;
+      if (mountedRef.current) setLoadingAi(false);
     }
   };
 
@@ -88,7 +122,14 @@ export default function ScenarioLabModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
+      onClick={e => {
+        if (e.target === e.currentTarget) {
+          onClose?.();
+        }
+      }}
+    >
       <div className="bg-slate-900 border-2 border-purple-500 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl p-4 sm:p-6">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 mb-4">
@@ -113,7 +154,7 @@ export default function ScenarioLabModal({
         {/* 3-Stage Pipeline Pill */}
         <div className="mb-5 bg-slate-950/80 border border-slate-700 rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-xs font-bold">
           <span className="px-2.5 py-1 rounded-full bg-purple-600/30 border border-purple-500/50 text-purple-200">
-            Gemini AI
+            Groq AI
           </span>
           <ArrowRight size={14} className="text-slate-500" />
           <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/50 text-amber-200">
@@ -186,7 +227,11 @@ export default function ScenarioLabModal({
                         : 'bg-amber-500 text-slate-950'
                     }`}
                   >
-                    {aiResult.status === 'accepted' ? 'ACCEPTED' : 'FALLBACK ACTIVE'}
+                    {aiResult.status === 'accepted'
+                      ? aiResult.provider && aiResult.provider !== 'ai'
+                        ? `ACCEPTED • ${aiResult.provider.toUpperCase()}`
+                        : 'ACCEPTED'
+                      : 'FALLBACK ACTIVE'}
                   </span>
 
                   {aiResult.status === 'accepted' && aiResult.wave ? (
@@ -205,7 +250,7 @@ export default function ScenarioLabModal({
                     <button
                       type="button"
                       onClick={() => {
-                        onPlayWave?.('wave-2');
+                        onPlayWave?.(fallbackWaveId);
                         onClose?.();
                       }}
                       className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1"

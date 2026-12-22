@@ -104,21 +104,21 @@
     }
   ],
   "edges": [
-    { "id": "e1", "from": "spicehub", "to": "junction1", "distance": 120, "isBridge": false },
-    { "id": "e2", "from": "tandoorhouse", "to": "junction1", "distance": 180, "isBridge": false },
-    { "id": "e3", "from": "tandoorhouse", "to": "junction2", "distance": 180, "isBridge": false },
-    { "id": "e4", "from": "wokstation", "to": "junction2", "distance": 160, "isBridge": false },
-    { "id": "e5", "from": "junction1", "to": "junction2", "distance": 300, "isBridge": true },
-    { "id": "e6", "from": "junction1", "to": "c5", "distance": 75, "isBridge": false },
-    { "id": "e7", "from": "junction1", "to": "c1", "distance": 160, "isBridge": false },
-    { "id": "e8", "from": "junction1", "to": "junction3", "distance": 170, "isBridge": false },
-    { "id": "e9", "from": "junction2", "to": "c6", "distance": 80, "isBridge": false },
-    { "id": "e10", "from": "junction2", "to": "junction3", "distance": 170, "isBridge": false },
-    { "id": "e11", "from": "junction3", "to": "c2", "distance": 150, "isBridge": false },
-    { "id": "e12", "from": "junction3", "to": "c3", "distance": 130, "isBridge": false },
-    { "id": "e13", "from": "junction2", "to": "c4", "distance": 180, "isBridge": false },
-    { "id": "e14", "from": "spicehub", "to": "c1", "distance": 250, "isBridge": false },
-    { "id": "e15", "from": "wokstation", "to": "c4", "distance": 90, "isBridge": false }
+    { "id": "e1", "from": "spicehub", "to": "junction1", "distance": 198, "isBridge": false },
+    { "id": "e2", "from": "tandoorhouse", "to": "junction1", "distance": 240, "isBridge": false },
+    { "id": "e3", "from": "tandoorhouse", "to": "junction2", "distance": 240, "isBridge": false },
+    { "id": "e4", "from": "wokstation", "to": "junction2", "distance": 191, "isBridge": false },
+    { "id": "e5", "from": "junction1", "to": "junction2", "distance": 340, "isBridge": true },
+    { "id": "e6", "from": "junction1", "to": "c5", "distance": 104, "isBridge": false },
+    { "id": "e7", "from": "junction1", "to": "c1", "distance": 280, "isBridge": false },
+    { "id": "e8", "from": "junction1", "to": "junction3", "distance": 227, "isBridge": false },
+    { "id": "e9", "from": "junction2", "to": "c6", "distance": 108, "isBridge": false },
+    { "id": "e10", "from": "junction2", "to": "junction3", "distance": 227, "isBridge": false },
+    { "id": "e11", "from": "junction3", "to": "c2", "distance": 156, "isBridge": false },
+    { "id": "e12", "from": "junction3", "to": "c3", "distance": 142, "isBridge": false },
+    { "id": "e13", "from": "junction2", "to": "c4", "distance": 264, "isBridge": false },
+    { "id": "e14", "from": "spicehub", "to": "c1", "distance": 371, "isBridge": false },
+    { "id": "e15", "from": "wokstation", "to": "c4", "distance": 341, "isBridge": false }
   ],
   "riders": [
     {
@@ -126,21 +126,21 @@
       "name": "Ravi",
       "color": "#fbbf24",
       "baseNodeId": "spicehub",
-      "speed": 140
+      "speed": 145
     },
     {
       "id": "R2",
       "name": "Priya",
       "color": "#10b981",
       "baseNodeId": "tandoorhouse",
-      "speed": 150
+      "speed": 155
     },
     {
       "id": "R3",
       "name": "Arjun",
       "color": "#3b82f6",
       "baseNodeId": "wokstation",
-      "speed": 145
+      "speed": 150
     }
   ],
   "waves": [
