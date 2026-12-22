@@ -7,14 +7,16 @@ export default function EndReport({
   phase,
   bestScore,
   isNewBest,
+  hasNextWave = false,
   onNextWave,
   onRetryWave,
   onPlayFullRun,
   onMainMenu
 }) {
   const isClear = phase === 'wave_clear';
+  const isAiWave = state.wave.id.startsWith('wave-ai');
   const currentWaveNum = parseInt(state.wave.id.split('-')[1], 10);
-  const hasNextWave = isClear && currentWaveNum < 3;
+  const waveTitleLabel = isAiWave ? 'AI Wave' : `Wave ${currentWaveNum}`;
 
   // Find biggest domino chain by chaosImpact
   const chains = state.dominoChains || [];
@@ -70,7 +72,7 @@ export default function EndReport({
               </h2>
             </div>
             <p className="text-slate-300 text-sm sm:text-base">
-              Wave {currentWaveNum}: {state.wave.name}
+              {waveTitleLabel}: {state.wave.name}
             </p>
           </div>
 

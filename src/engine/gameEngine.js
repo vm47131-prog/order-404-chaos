@@ -1,5 +1,5 @@
 // Pure JavaScript game engine - NO React imports
-import { previewDispatch, previewReroute, previewDrop } from './ripplePreview';
+import { previewDispatch, previewReroute, previewDrop } from './ripplePreview.js';
 
 // Graph pathfinding using Dijkstra
 export function findPath(city, fromNodeId, toNodeId, blockedEdgeId = null) {

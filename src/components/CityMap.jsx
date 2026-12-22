@@ -65,7 +65,7 @@ export default function CityMap({
   };
 
   const hoveredPath = getHoveredOrderPath();
-  const isShaking = state.chaos > 70 || (state.shakeRemaining || 0) > 0;
+  const isShaking = (state.shakeRemaining || 0) > 0;
 
   return (
     <div className="relative w-full h-full bg-slate-900 overflow-hidden">

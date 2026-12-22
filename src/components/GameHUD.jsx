@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { HelpCircle, X } from 'lucide-react';
+import { HelpCircle, X, Sparkles } from 'lucide-react';
 
-export default function GameHUD({ state, onRestart, onWaveChange }) {
+export default function GameHUD({ state, waves = [], onRestart, onWaveChange, onOpenLab }) {
   const [showHelp, setShowHelp] = useState(false);
   const chaosPercent = state.chaos;
   const chaosColor = chaosPercent > 70 ? '#ef4444' : chaosPercent > 40 ? '#f59e0b' : '#10b981';
+  const waveBadge = state.wave.id.startsWith('wave-ai')
+    ? 'AI'
+    : `W${state.wave.id.split('-')[1]}`;
 
   return (
     <>
@@ -15,7 +18,7 @@ export default function GameHUD({ state, onRestart, onWaveChange }) {
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-800">
             <div className="flex items-center gap-2 min-w-0">
               <div className="bg-purple-600 px-2 py-1 rounded font-bold text-xs whitespace-nowrap shrink-0">
-                W{state.wave.id.split('-')[1]}: {state.wave.name}
+                {waveBadge}: {state.wave.name}
               </div>
               
               {state.wave.rain && (
@@ -80,10 +83,21 @@ export default function GameHUD({ state, onRestart, onWaveChange }) {
                 onChange={(e) => onWaveChange?.(e.target.value)}
                 className="bg-slate-800 text-white text-xs px-1.5 py-1 rounded border border-slate-600"
               >
-                <option value="wave-1">W1</option>
-                <option value="wave-2">W2</option>
-                <option value="wave-3">W3</option>
+                {waves.map((w, idx) => (
+                  <option key={w.id} value={w.id}>
+                    {w.id.startsWith('wave-ai') ? `AI` : `W${idx + 1}`}
+                  </option>
+                ))}
               </select>
+
+              <button
+                onClick={onOpenLab}
+                className="bg-purple-600 hover:bg-purple-700 px-2 py-1 rounded font-bold text-xs transition-colors whitespace-nowrap shrink-0 flex items-center gap-1"
+                title="AI Scenario Lab & Validator"
+              >
+                <Sparkles size={12} />
+                AI Lab
+              </button>
 
               <button
                 onClick={onRestart}
@@ -100,7 +114,7 @@ export default function GameHUD({ state, onRestart, onWaveChange }) {
           {/* Left: Wave info */}
           <div className="flex items-center gap-3">
             <div className="bg-purple-600 px-3 py-1 rounded-lg font-bold text-sm whitespace-nowrap shrink-0">
-              W{state.wave.id.split('-')[1]}: {state.wave.name}
+              {waveBadge}: {state.wave.name}
             </div>
             
             <div className="flex items-center gap-2 bg-slate-800 px-3 py-1 rounded-lg whitespace-nowrap shrink-0">
@@ -176,10 +190,21 @@ export default function GameHUD({ state, onRestart, onWaveChange }) {
               onChange={(e) => onWaveChange?.(e.target.value)}
               className="bg-slate-800 text-white text-xs px-2 py-1 rounded border border-slate-600 cursor-pointer"
             >
-              <option value="wave-1">Wave 1</option>
-              <option value="wave-2">Wave 2</option>
-              <option value="wave-3">Wave 3</option>
+              {waves.map((w, idx) => (
+                <option key={w.id} value={w.id}>
+                  {w.id.startsWith('wave-ai') ? `AI: ${w.name}` : `Wave ${idx + 1}`}
+                </option>
+              ))}
             </select>
+
+            <button
+              onClick={onOpenLab}
+              className="bg-purple-600 hover:bg-purple-700 px-3 py-1 rounded-lg font-bold text-sm transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              title="AI Scenario Lab & Validator"
+            >
+              <Sparkles size={14} />
+              AI Lab
+            </button>
 
             <button
               onClick={onRestart}

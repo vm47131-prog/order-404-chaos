@@ -1,0 +1,53 @@
+{
+  "id": "wave-ai-bad",
+  "name": "Corrupted Rush",
+  "durationSec": 75,
+  "rain": true,
+  "blockedEdgeId": "e999",
+  "kitchenStockOverrides": {
+    "spicehub": { "paneer": 1, "biryani": 2 },
+    "tandoorhouse": { "paneer": 1, "tikka": 2 }
+  },
+  "orders": [
+    {
+      "id": "bad1",
+      "customerId": "c1",
+      "item": "paneer",
+      "preferredKitchenId": "spicehub",
+      "deadlineSec": 2,
+      "spawnAtSec": 0,
+      "reward": 180,
+      "label": "Paneer Tikka"
+    },
+    {
+      "id": "bad1",
+      "customerId": "c99",
+      "item": "paneer",
+      "preferredKitchenId": "tandoorhouse",
+      "deadlineSec": 24,
+      "spawnAtSec": 4,
+      "reward": 180,
+      "label": "Paneer Butter"
+    },
+    {
+      "id": "bad3",
+      "customerId": "c2",
+      "item": "paneer",
+      "preferredKitchenId": "spicehub",
+      "deadlineSec": 26,
+      "spawnAtSec": 9,
+      "reward": 180,
+      "label": "Paneer Roll"
+    },
+    {
+      "id": "bad4",
+      "customerId": "c3",
+      "item": "paneer",
+      "preferredKitchenId": "tandoorhouse",
+      "deadlineSec": 28,
+      "spawnAtSec": 14,
+      "reward": 180,
+      "label": "Paneer Bowl"
+    }
+  ]
+}

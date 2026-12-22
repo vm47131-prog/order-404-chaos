@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import cityData from './data/verifiedScenarios.json';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import verifiedScenarios from './data/verifiedScenarios.json';
 import {
   createInitialGameState,
   tickGame,
@@ -13,9 +13,12 @@ import CityMap from './components/CityMap';
 import GameHUD from './components/GameHUD';
 import OrderRail from './components/OrderRail';
 import EndReport from './components/EndReport';
+import ScenarioLabModal from './components/ScenarioLabModal';
 
 function App() {
   const [phase, setPhase] = useState('title'); // title | playing | wave_clear | gameover
+  const [waves, setWaves] = useState(() => verifiedScenarios.waves);
+  const liveCityData = useMemo(() => ({ ...verifiedScenarios, waves }), [waves]);
   const [gameState, setGameState] = useState(null);
   const [bestScore, setBestScore] = useState(loadBestScore());
   const [isNewBest, setIsNewBest] = useState(false);
@@ -24,12 +27,14 @@ function App() {
   const [hasDispatched, setHasDispatched] = useState(false);
   const [hasRerouted, setHasRerouted] = useState(false);
   const [rerouteHintTimedOut, setRerouteHintTimedOut] = useState(false);
+  const [showLab, setShowLab] = useState(false);
   const animationRef = useRef(null);
   const lastTimeRef = useRef(Date.now());
 
   // Initialize game
-  const startGame = (waveId = 'wave-1') => {
-    const initialState = createInitialGameState(cityData, waveId, 'playing');
+  const startGame = (waveId = 'wave-1', overrideWaves = null) => {
+    const cityForStart = overrideWaves ? { ...verifiedScenarios, waves: overrideWaves } : liveCityData;
+    const initialState = createInitialGameState(cityForStart, waveId, 'playing');
     setGameState(initialState);
     setPhase('playing');
     setHasDispatched(false);
@@ -38,6 +43,21 @@ function App() {
     setActivePreview(null);
     setIsNewBest(false);
     lastTimeRef.current = Date.now();
+  };
+
+  const handleAcceptAiWave = (aiWave) => {
+    let uniqueWave = aiWave;
+    setWaves(prev => {
+      const existingIds = new Set(prev.map(w => w.id));
+      let nextId = aiWave.id;
+      let suffix = 2;
+      while (existingIds.has(nextId)) {
+        nextId = `${aiWave.id}-${suffix++}`;
+      }
+      uniqueWave = nextId === aiWave.id ? aiWave : { ...aiWave, id: nextId };
+      return [...prev, uniqueWave];
+    });
+    return uniqueWave;
   };
 
   // Auto-hide Domino Vision reroute hint after 8 seconds once dispatch hint is cleared
@@ -52,16 +72,17 @@ function App() {
   // Start demo mode for title screen
   useEffect(() => {
     if (phase === 'title') {
-      const demoState = createInitialGameState(cityData, 'wave-1', 'demo');
+      const demoState = createInitialGameState(verifiedScenarios, 'wave-1', 'demo');
       setGameState(demoState);
     }
   }, [phase]);
 
-  // Game loop
+  // Game loop (pauses while ScenarioLabModal is open)
   useEffect(() => {
-    if (!gameState || (phase !== 'playing' && phase !== 'demo')) {
+    if (!gameState || showLab || (phase !== 'playing' && phase !== 'demo')) {
       return;
     }
+    lastTimeRef.current = Date.now();
 
     const tick = () => {
       const now = Date.now();
@@ -103,7 +124,7 @@ function App() {
         cancelAnimationFrame(animationRef.current);
       }
     };
-  }, [gameState, phase, bestScore]);
+  }, [gameState, phase, bestScore, showLab]);
 
   // Player actions
   const handleDispatch = (orderId, kitchenId) => {
@@ -153,9 +174,9 @@ function App() {
 
   const handlePlayAgain = () => {
     if (gameState && phase === 'wave_clear') {
-      const currentWaveNum = parseInt(gameState.wave.id.split('-')[1]);
-      const nextWaveId = `wave-${Math.min(currentWaveNum + 1, 3)}`;
-      startGame(nextWaveId);
+      const currentIndex = waves.findIndex(w => w.id === gameState.wave.id);
+      const nextWave = currentIndex >= 0 && currentIndex + 1 < waves.length ? waves[currentIndex + 1] : null;
+      startGame(nextWave ? nextWave.id : 'wave-1');
     } else {
       startGame('wave-1');
     }
@@ -230,8 +251,10 @@ function App() {
       <div className="w-screen h-screen overflow-hidden bg-slate-950 flex flex-col">
         <GameHUD
           state={gameState}
+          waves={waves}
           onRestart={handleRestart}
           onWaveChange={handleWaveChange}
+          onOpenLab={() => setShowLab(true)}
         />
         
         {/* Mobile & Tablet: Vertical stacked layout */}
@@ -309,18 +332,36 @@ function App() {
             />
           </div>
         </div>
+
+        {showLab && (
+          <ScenarioLabModal
+            cityData={liveCityData}
+            onClose={() => setShowLab(false)}
+            onAcceptAiWave={handleAcceptAiWave}
+            onPlayWave={(waveId) => {
+              setWaves(curr => {
+                startGame(waveId, curr);
+                return curr;
+              });
+            }}
+          />
+        )}
       </div>
     );
   }
 
   // Wave Clear / Game Over EndReport modal
   if ((phase === 'wave_clear' || phase === 'gameover') && gameState) {
+    const currentIndex = waves.findIndex(w => w.id === gameState.wave.id);
+    const hasNextWave = phase === 'wave_clear' && currentIndex >= 0 && currentIndex < waves.length - 1;
+
     return (
       <EndReport
         state={gameState}
         phase={phase}
         bestScore={bestScore}
         isNewBest={isNewBest}
+        hasNextWave={hasNextWave}
         onNextWave={handlePlayAgain}
         onRetryWave={() => startGame(gameState.wave.id)}
         onPlayFullRun={() => startGame('wave-1')}
